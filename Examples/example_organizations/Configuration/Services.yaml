@@ -1,0 +1,26 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  BrainAppeal\BrainImport\Examples\Organizations\:
+    resource: '../Classes/*'
+    exclude:
+      - '../Classes/Model/*'
+      # Transformers are created by the DataTransformerFactory for every run
+      - '../Classes/DataTransformer/*'
+
+  example_organizations.definition:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: organizations
+      $tcaKey: organization_import
+      $entryTable: tx_exampleorganizations_import
+      $rowTable: tx_exampleorganizations_import_row
+      $groups: [organizations]
+    tags: [brain_import.definition]
+
+  BrainAppeal\BrainImport\Examples\Organizations\DataCollection\UnitTreeCollection:
+    shared: false
+    public: true

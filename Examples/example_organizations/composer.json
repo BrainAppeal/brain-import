@@ -1,0 +1,19 @@
+{
+    "name": "brainappeal/brain-import-example-organizations",
+    "description": "Example: import an organization tree with child records from a nested JSON export",
+    "type": "typo3-cms-extension",
+    "license": "GPL-2.0-only",
+    "require": {
+        "brainappeal/brain-import": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "BrainAppeal\\BrainImport\\Examples\\Organizations\\": "Classes/"
+        }
+    },
+    "extra": {
+        "typo3/cms": {
+            "extension-key": "example_organizations"
+        }
+    }
+}

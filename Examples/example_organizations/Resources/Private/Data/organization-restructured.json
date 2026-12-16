@@ -1,0 +1,32 @@
+{
+    "id": "U-1",
+    "name": "Example University",
+    "kind": "UNI",
+    "contacts": [
+        {"code": "info", "title": "Information desk", "room": "Main building, 0.10", "email": "info@example.org"}
+    ],
+    "children": [
+        {
+            "id": "U-10",
+            "name": "Faculty of Natural Sciences",
+            "kind": "FAC",
+            "contacts": [
+                {"code": "office", "title": "Dean's office", "room": "A 1.01", "email": "science@example.org"}
+            ],
+            "children": [
+                {"id": "U-11", "name": "Institute of Physics", "kind": "INS", "contacts": [], "children": []}
+            ]
+        },
+        {
+            "id": "U-20",
+            "name": "Faculty of Humanities",
+            "kind": "FAC",
+            "contacts": [
+                {"code": "office", "title": "Dean's office", "room": "B 2.01", "email": "humanities@example.org"}
+            ],
+            "children": [
+                {"id": "U-12", "name": "Institute of Chemistry and Society", "kind": "INS", "contacts": [], "children": []}
+            ]
+        }
+    ]
+}
