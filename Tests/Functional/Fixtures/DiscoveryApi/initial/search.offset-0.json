@@ -1,0 +1,74 @@
+{
+    "info": {
+        "total": 4
+    },
+    "docs": [
+        {
+            "pnx": {
+                "control": {
+                    "recordid": [
+                        "ex-1001"
+                    ],
+                    "suppressed": [
+                        "false"
+                    ]
+                },
+                "display": {
+                    "title": [
+                        "Open data in practice"
+                    ],
+                    "type": [
+                        "book"
+                    ],
+                    "creationdate": [
+                        "c2019"
+                    ],
+                    "publisher": [
+                        "Example Press"
+                    ]
+                },
+                "links": {
+                    "linktorsrc": [
+                        "$$Uhttps://repository.example.org/records/1001$$DOnline access"
+                    ]
+                }
+            },
+            "delivery": {
+                "cover": "ex-1001.png"
+            },
+            "lastModified": "2026-10-01T08:00:00+00:00"
+        },
+        {
+            "pnx": {
+                "control": {
+                    "recordid": [
+                        "ex-1002"
+                    ],
+                    "suppressed": [
+                        "false"
+                    ]
+                },
+                "display": {
+                    "title": [
+                        "Reproducible research workflows"
+                    ],
+                    "type": [
+                        "article"
+                    ],
+                    "creationdate": [
+                        "[2021?]"
+                    ]
+                },
+                "links": {
+                    "linktorsrc": [
+                        "$$Uhttps://repository.example.org/records/1002$$DOnline access"
+                    ]
+                }
+            },
+            "delivery": {
+                "cover": "ex-1002.png"
+            },
+            "lastModified": "2026-10-02T08:00:00+00:00"
+        }
+    ]
+}

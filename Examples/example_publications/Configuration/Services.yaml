@@ -1,0 +1,28 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  BrainAppeal\BrainImport\Examples\Publications\:
+    resource: '../Classes/*'
+    exclude:
+      - '../Classes/Model/*'
+      - '../Classes/DataTransformer/*'
+
+  example_publications.definition:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: publications
+      $tcaKey: publication_import
+      $entryTable: tx_examplepublications_import
+      $rowTable: tx_examplepublications_import_row
+      $groups: [publications]
+    tags: [brain_import.definition]
+
+  BrainAppeal\BrainImport\Examples\Publications\DataCollection\DiscoveryApiConnector:
+    shared: false
+
+  BrainAppeal\BrainImport\Examples\Publications\DataCollection\DiscoveryCollection:
+    shared: false
+    public: true

@@ -1,0 +1,19 @@
+{
+    "name": "brainappeal/brain-import-example-publications",
+    "description": "Example: import nested search results with cover images from a library discovery API",
+    "type": "typo3-cms-extension",
+    "license": "GPL-2.0-only",
+    "require": {
+        "brainappeal/brain-import": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "BrainAppeal\\BrainImport\\Examples\\Publications\\": "Classes/"
+        }
+    },
+    "extra": {
+        "typo3/cms": {
+            "extension-key": "example_publications"
+        }
+    }
+}

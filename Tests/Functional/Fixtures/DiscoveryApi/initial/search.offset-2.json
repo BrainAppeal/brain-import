@@ -1,0 +1,62 @@
+{
+    "info": {
+        "total": 4
+    },
+    "docs": [
+        {
+            "pnx": {
+                "control": {
+                    "recordid": [
+                        "ex-1003"
+                    ],
+                    "suppressed": [
+                        "false"
+                    ]
+                },
+                "display": {
+                    "title": [
+                        "Metadata quality in institutional repositories"
+                    ],
+                    "type": [
+                        "dissertation"
+                    ],
+                    "creationdate": [
+                        "2018-2020"
+                    ],
+                    "publisher": [
+                        "Example University"
+                    ]
+                },
+                "links": {}
+            },
+            "delivery": {},
+            "lastModified": "2026-10-03T08:00:00+00:00"
+        },
+        {
+            "pnx": {
+                "control": {
+                    "recordid": [
+                        "ex-1004"
+                    ],
+                    "suppressed": [
+                        "true"
+                    ]
+                },
+                "display": {
+                    "title": [
+                        "Withdrawn record"
+                    ],
+                    "type": [
+                        "book"
+                    ],
+                    "creationdate": [
+                        "2020"
+                    ]
+                },
+                "links": {}
+            },
+            "delivery": {},
+            "lastModified": "2026-10-04T08:00:00+00:00"
+        }
+    ]
+}

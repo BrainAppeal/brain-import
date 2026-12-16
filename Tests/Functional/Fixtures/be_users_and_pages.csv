@@ -1,0 +1,6 @@
+"be_users"
+,"uid","pid","username","password","admin"
+,1,0,"admin","$argon2i$v=19$m=65536,t=16,p=1$ZWkxN0F1YzNqT3hCeFE2Lw$6UYbTDpuWCAoWbQJGM6yLOFhWQ7OB2zmhK+7pYJyTzo",1
+"pages"
+,"uid","pid","title"
+,1,0,"Publications"
