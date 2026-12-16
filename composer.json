@@ -2,7 +2,23 @@
     "name": "brainappeal/brain-import",
     "type": "typo3-cms-extension",
     "description": "TCA-driven batch imports for TYPO3",
+    "keywords": [
+        "TYPO3",
+        "extension",
+        "import",
+        "API",
+        "synchronisation",
+        "TCA"
+    ],
     "license": "GPL-2.0-only",
+    "authors": [
+        {
+            "name": "Brain Appeal GmbH",
+            "email": "info@brain-appeal.com",
+            "homepage": "https://www.brain-appeal.com",
+            "role": "Developer"
+        }
+    ],
     "require": {
         "php": "^8.2",
         "typo3/cms-core": "^13.4",
@@ -24,6 +40,15 @@
     "autoload": {
         "psr-4": {
             "BrainAppeal\\BrainImport\\": "Classes/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "BrainAppeal\\BrainImport\\Tests\\": "Tests/",
+            "BrainAppeal\\BrainImport\\Examples\\Books\\": "Examples/example_books/Classes/",
+            "BrainAppeal\\BrainImport\\Examples\\Events\\": "Examples/example_events/Classes/",
+            "BrainAppeal\\BrainImport\\Examples\\Organizations\\": "Examples/example_organizations/Classes/",
+            "BrainAppeal\\BrainImport\\Examples\\Publications\\": "Examples/example_publications/Classes/"
         }
     },
     "extra": {
