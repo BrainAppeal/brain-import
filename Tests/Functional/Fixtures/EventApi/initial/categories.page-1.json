@@ -1,0 +1,13 @@
+{
+    "items": [
+        {
+            "id": 1,
+            "title": "Workshop"
+        },
+        {
+            "id": 2,
+            "title": "Lecture"
+        }
+    ],
+    "next": null
+}

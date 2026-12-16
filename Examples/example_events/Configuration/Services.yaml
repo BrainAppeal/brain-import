@@ -1,0 +1,30 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  BrainAppeal\BrainImport\Examples\Events\:
+    resource: '../Classes/*'
+    exclude:
+      - '../Classes/Model/*'
+
+  # One definition per pair of run and raw row tables
+  example_events.definition:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: events
+      $tcaKey: event_import
+      $entryTable: tx_exampleevents_import
+      $rowTable: tx_exampleevents_import_row
+      $groups: [events]
+    tags: [brain_import.definition]
+
+  # The collection and the connector keep state for a single run (API call counter, row counter).
+  # Every consumer gets its own instance.
+  BrainAppeal\BrainImport\Examples\Events\DataCollection\EventApiConnector:
+    shared: false
+
+  BrainAppeal\BrainImport\Examples\Events\DataCollection\EventApiCollection:
+    shared: false
+    public: true

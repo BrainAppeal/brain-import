@@ -1,0 +1,11 @@
+{
+    "id": 101,
+    "title": "Open lab day",
+    "modified": "2027-01-10T09:00:00+00:00",
+    "teaser": "Visit the labs and talk to the teams.",
+    "description": "<p>All labs are open from 10 am.</p>",
+    "startDate": "2027-03-06T10:00:00+01:00",
+    "categories": [
+        1
+    ]
+}

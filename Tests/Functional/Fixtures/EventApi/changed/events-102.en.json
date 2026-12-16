@@ -1,0 +1,12 @@
+{
+    "id": 102,
+    "title": "Robotics workshop for beginners",
+    "modified": "2027-01-12T08:30:00+00:00",
+    "teaser": "Build and program a small robot.",
+    "description": "<p>No previous knowledge required.</p>",
+    "startDate": "2027-03-13T14:00:00+01:00",
+    "categories": [
+        1,
+        2
+    ]
+}

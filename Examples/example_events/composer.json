@@ -1,0 +1,19 @@
+{
+    "name": "brainappeal/brain-import-example-events",
+    "description": "Example: import events with translations and categories from a paginated REST API",
+    "type": "typo3-cms-extension",
+    "license": "GPL-2.0-only",
+    "require": {
+        "brainappeal/brain-import": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "BrainAppeal\\BrainImport\\Examples\\Events\\": "Classes/"
+        }
+    },
+    "extra": {
+        "typo3/cms": {
+            "extension-key": "example_events"
+        }
+    }
+}

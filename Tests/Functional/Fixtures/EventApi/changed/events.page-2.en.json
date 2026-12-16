@@ -1,0 +1,15 @@
+{
+    "items": [
+        {
+            "id": 103,
+            "title": "Evening lecture: soil and climate",
+            "modified": "2027-01-10T09:00:00+00:00"
+        },
+        {
+            "id": 104,
+            "title": "Cancelled event",
+            "modified": "2027-01-12T08:30:00+00:00"
+        }
+    ],
+    "next": null
+}

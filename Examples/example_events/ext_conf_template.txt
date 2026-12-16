@@ -1,0 +1,10 @@
+# cat=api; type=string; label=API base URL (for example https://events.example.org)
+apiBaseUrl =
+# cat=api; type=string; label=API key (sent in the X-Api-Key header)
+apiKey =
+# cat=import; type=int+; label=Storage page for imported records
+importStoragePid = 0
+# cat=import; type=int+; label=Maximum number of rows processed per run (0 = unlimited)
+chunkSize = 500
+# cat=import; type=int+; label=Maximum number of API requests per run (0 = unlimited)
+maxApiCalls = 0
