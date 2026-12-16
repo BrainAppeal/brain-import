@@ -19,7 +19,7 @@ interrupted runs and dispatches events for your own post-processing.
 ```
 
 > **Status: alpha.** Brain Import is extracted from importers that run in production in several TYPO3
-> extensions. The public API may still change before 1.0. It is tested with TYPO3 13.4, PHP 8.4,
+> extensions. The public API may still change before 1.0. It is tested with TYPO3 13.4 and 14.3, PHP 8.4,
 > MariaDB 10.11 and Doctrine DBAL 4. The SQL used for change detection and cleanup currently requires
 > MySQL or MariaDB.
 
@@ -40,7 +40,7 @@ interrupted runs and dispatches events for your own post-processing.
 
 ## Requirements
 
-* TYPO3 13.4
+* TYPO3 13.4 or 14.3
 * PHP 8.2 or newer
 * MySQL or MariaDB
 
@@ -119,13 +119,14 @@ See [Documentation/Examples.md](Documentation/Examples.md) for a feature overvie
 
 ## Running the tests
 
-The tests run inside a TYPO3 project that contains this package (for example as `packages/brain_import`) and
-has `typo3/testing-framework` installed. They use their own databases with the given name as prefix.
+The tests run inside a TYPO3 13.4 or 14.3 project that contains this package (for example as
+`packages/brain_import`) and has `typo3/testing-framework` installed. They use their own databases with the given
+name as prefix.
 
 ```bash
 TYPO3_CONTEXT=Testing typo3DatabaseDriver=mysqli typo3DatabaseHost=db \
   typo3DatabaseUsername=root typo3DatabasePassword=root typo3DatabaseName=t3brain \
-  vendor/bin/phpunit --no-configuration --globals-backup --do-not-record-test-run-history \
+  vendor/bin/phpunit --no-configuration --globals-backup \
   --bootstrap packages/brain_import/Tests/Functional/Bootstrap.php packages/brain_import/Tests
 ```
 

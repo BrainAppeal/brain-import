@@ -10,6 +10,7 @@
         "synchronisation",
         "TCA"
     ],
+    "homepage": "https://github.com/BrainAppeal/brain-import",
     "license": "GPL-2.0-only",
     "authors": [
         {
@@ -19,12 +20,16 @@
             "role": "Developer"
         }
     ],
+    "support": {
+        "issues": "https://github.com/BrainAppeal/brain-import/issues",
+        "source": "https://github.com/BrainAppeal/brain-import"
+    },
     "require": {
         "php": "^8.2",
-        "typo3/cms-core": "^13.4",
-        "typo3/cms-backend": "^13.4",
-        "typo3/cms-extbase": "^13.4",
-        "typo3/cms-frontend": "^13.4",
+        "typo3/cms-core": "^13.4 || ^14.3",
+        "typo3/cms-backend": "^13.4 || ^14.3",
+        "typo3/cms-extbase": "^13.4 || ^14.3",
+        "typo3/cms-frontend": "^13.4 || ^14.3",
         "doctrine/dbal": "^4.0",
         "guzzlehttp/guzzle": "^7.7 || ^8.0",
         "guzzlehttp/psr7": "^2.0 || ^3.0",
@@ -53,7 +58,11 @@
     },
     "extra": {
         "typo3/cms": {
-            "extension-key": "brain_import"
+            "extension-key": "brain_import",
+            "version": "0.1.0",
+            "Package": {
+                "providesPackages": {}
+            }
         }
     }
 }
