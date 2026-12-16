@@ -1,0 +1,19 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  BrainAppeal\BrainImport\:
+    resource: '../Classes/*'
+    exclude:
+      - '../Classes/{Event,Exception,Model}/*'
+      - '../Classes/Configuration/{ImportDefinition,ImportFieldConfigurationModel,ImportTableConfigurationModel}.php'
+      - '../Classes/Workflow/ImportContext.php'
+
+  BrainAppeal\BrainImport\Configuration\ImportDefinitionRegistry:
+    arguments:
+      $definitions: !tagged_iterator brain_import.definition
+
+  BrainAppeal\BrainImport\Importer:
+    public: true
