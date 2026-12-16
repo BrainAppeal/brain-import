@@ -1,0 +1,19 @@
+{
+    "name": "brainappeal/brain-import-example-books",
+    "description": "Example: import books from a local JSON file",
+    "type": "typo3-cms-extension",
+    "license": "GPL-2.0-only",
+    "require": {
+        "brainappeal/brain-import": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "BrainAppeal\\BrainImport\\Examples\\Books\\": "Classes/"
+        }
+    },
+    "extra": {
+        "typo3/cms": {
+            "extension-key": "example_books"
+        }
+    }
+}

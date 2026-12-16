@@ -1,0 +1,20 @@
+services:
+  example_books.books:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: books
+      $tcaKey: book_import
+      $entryTable: tx_examplebooks_import
+      $rowTable: tx_examplebooks_import_row
+      $groups: [books]
+    tags: [brain_import.definition]
+
+  example_books.archive:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: archive
+      $tcaKey: archive_import
+      $entryTable: tx_examplebooks_archive_import
+      $rowTable: tx_examplebooks_archive_import_row
+      $groups: [archive]
+    tags: [brain_import.definition]
