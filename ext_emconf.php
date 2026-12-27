@@ -6,7 +6,7 @@ $EM_CONF['brain_import'] = [
     'category' => 'be',
     'author_company' => 'Brain Appeal GmbH',
     'state' => 'alpha',
-    'version' => '0.1.0',
+    'version' => '0.2.0',
     'constraints' => [
         'depends' => ['typo3' => '13.4.0-14.3.99', 'php' => '8.2.0-8.5.99'],
     ],
