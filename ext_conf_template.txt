@@ -1,0 +1,2 @@
+# cat=basic/enable/10; type=string; label=Allowed file servers in the internal network:Comma-separated host names. Files are always downloaded from the server of the API and from servers with a public address.
+allowed_file_hosts =

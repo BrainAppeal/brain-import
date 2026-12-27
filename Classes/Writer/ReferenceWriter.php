@@ -217,7 +217,6 @@ readonly class ReferenceWriter extends AbstractImportRowRepository
                     )
                     ->executeStatement();
             }
-            unset($existingRowsByUidLocal[$uidLocal]);
             $queryBuilder = $connectionPool->getQueryBuilderForTable($table);
             $queryBuilder->getRestrictions()->removeAll();
             $queryBuilder->update($table)
@@ -226,23 +225,8 @@ readonly class ReferenceWriter extends AbstractImportRowRepository
                     $queryBuilder->expr()->eq('uid', $queryBuilder->createNamedParameter($uidLocal, Connection::PARAM_INT)),
                 )->executeStatement();
         }
-        if (!empty($existingRowsByUidLocal)) {
-            foreach ($mapping->getSkippedRowsByTable($table) as $uid => $skipped) {
-                if (isset($existingRowsByUidLocal[$uid])) {
-                    unset($existingRowsByUidLocal[$uid]);
-                }
-            }
-        }
-        // Delete all rows that are not referenced anymore
-        if (!empty($existingRowsByUidLocal)) {
-            $queryBuilder = $connectionPool->getQueryBuilderForTable($mmTable);
-            $queryBuilder->getRestrictions()->removeAll();
-            $queryBuilder->delete($mmTable)
-                ->where(
-                    $queryBuilder->expr()->in($localField, $queryBuilder->createNamedParameter(array_keys($existingRowsByUidLocal), Connection::PARAM_INT_ARRAY))
-                )
-                ->executeStatement();
-        }
+        // The relations of all other records are kept: they belong to skipped records, other import sources or manually
+        // added translations. The relations of deleted records are removed together with the records.
     }
 
     /**

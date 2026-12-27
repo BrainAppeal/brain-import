@@ -4,13 +4,33 @@ declare(strict_types=1);
 
 namespace BrainAppeal\BrainImport\Finisher;
 
+use BrainAppeal\BrainImport\DataTransformer\DataTransformerFactory;
+use BrainAppeal\BrainImport\Repository\FileReferenceRepository;
 use BrainAppeal\BrainImport\Workflow\ImportContext;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 
 final readonly class CleanupService
 {
-    public function __construct(private ConnectionPool $pool) {}
+    public function __construct(
+        private ConnectionPool $pool,
+        private DataTransformerFactory $transformers,
+        private FileReferenceRepository $fileReferences,
+    ) {}
+
+    /**
+     * Deletes the file references of imported records that were deleted
+     */
+    public function deleteFileReferencesOfMissingRecords(string $importSource): void
+    {
+        $tables = [];
+        foreach ($this->transformers->getDataTransformersForImportGroup($importSource) as $transformer) {
+            if ($transformer->hasFileTransformations()) {
+                $tables[] = $transformer->getTable();
+            }
+        }
+        $this->fileReferences->deleteReferencesOfMissingRecords($tables);
+    }
 
     public function closePreviousEntries(ImportContext $context): void
     {

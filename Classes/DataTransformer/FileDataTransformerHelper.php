@@ -113,6 +113,7 @@ class FileDataTransformerHelper
                     $importRecordModel->getLanguageUid(),
                 );
                 $importFileModel->setIsLocal($fileIsLocal);
+                $importFileModel->setSourceBaseUri($this->baseUri);
                 $this->addImportFileMetaData($importFileModel, $importRecordModel, $fieldMap);
                 $mapping[] = $importFileModel;
             }

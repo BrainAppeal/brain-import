@@ -8,12 +8,16 @@ services:
     resource: '../Classes/*'
     exclude:
       - '../Classes/{Event,Exception,Model}/*'
-      - '../Classes/Configuration/{ImportDefinition,ImportFieldConfigurationModel,ImportTableConfigurationModel}.php'
+      - '../Classes/Configuration/{ImportConfigurationProblem,ImportDefinition,ImportFieldConfigurationModel,ImportTableConfigurationModel}.php'
       - '../Classes/Workflow/ImportContext.php'
 
   BrainAppeal\BrainImport\Configuration\ImportDefinitionRegistry:
     arguments:
       $definitions: !tagged_iterator brain_import.definition
+
+  # Definitions without an explicit $mappingProvider always use the TCA, also if they are autowired
+  BrainAppeal\BrainImport\Configuration\ImportMappingProviderInterface:
+    alias: BrainAppeal\BrainImport\Configuration\TcaImportMappingProvider
 
   BrainAppeal\BrainImport\Importer:
     public: true

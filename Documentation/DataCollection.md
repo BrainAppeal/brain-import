@@ -88,12 +88,16 @@ Extend `AbstractApiConnector` for HTTP access. It provides
 * the API key header (`$apiKeyHeaderName`, set to `''` for APIs without key),
 * `getApiResponseForPath($path, $headers)` returning decoded JSON,
 * mapping of failures: HTTP 404 → `ApiRecordNotFoundException`, other failures → `ApiUnreachableException`,
+* time limits: 10 seconds for the connection and 120 seconds per request (constants `CONNECT_TIMEOUT` and
+  `REQUEST_TIMEOUT`),
+* protection of the API key: redirects are only followed on the same server, and credentials in URLs are removed from
+  messages and logs,
 * a request budget: `setMaxApiCallsPerRun()` → `ApiLimitReachedException`,
 * request counters and durations,
 * a [development response cache](Operations.md#development-caches).
 
-Pass TYPO3's preconfigured `GuzzleHttp\ClientInterface` to the parent constructor. It respects the proxy and TLS
-settings of the installation, and tests can replace the transport with a handler:
+The HTTP settings of the installation (proxy, TLS) are applied automatically. Pass a `GuzzleHttp\ClientInterface` to
+the parent constructor if you want to replace the transport, e.g. in tests:
 
 ```php
 class EventApiConnector extends AbstractApiConnector
@@ -122,6 +126,11 @@ public function canProvide(ImportContext $context): bool
     return $this->connector->isConfigured();
 }
 ```
+
+The base URL must use HTTPS or HTTP; HTTP logs a warning. A missing scheme is replaced by `https://`.
+
+Collections that keep state should reset it in `startNewRun()` and call the parent method: the scheduler runs several
+imports in one process with the same service instances.
 
 ## Paginated lists
 

@@ -7,13 +7,16 @@ namespace BrainAppeal\BrainImport\DataCollection;
 use BrainAppeal\BrainImport\Exception\ApiLimitReachedException;
 use BrainAppeal\BrainImport\Exception\ApiRecordNotFoundException;
 use BrainAppeal\BrainImport\Exception\ApiUnreachableException;
-use GuzzleHttp\Client;
+use BrainAppeal\BrainImport\Utility\UrlUtility;
 use GuzzleHttp\ClientInterface;
-use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\RequestException;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\UriInterface;
 use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Core\Core\Environment;
+use TYPO3\CMS\Core\Http\RequestFactory;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
 
 /**
  * Class AbstractApiConnector
@@ -24,6 +27,12 @@ use TYPO3\CMS\Core\Core\Environment;
  */
 abstract class AbstractApiConnector
 {
+    /**
+     * Limits in seconds, so that an API that doesn't respond can't block the import; Guzzle waits forever by default
+     */
+    protected const CONNECT_TIMEOUT = 10;
+    protected const REQUEST_TIMEOUT = 120;
+
     protected int $countApiCalls = 0;
     protected int $countCachedApiCalls = 0;
     private float $httpRequestDuration = 0.0;
@@ -61,7 +70,7 @@ abstract class AbstractApiConnector
 
     /**
      * @param ?array $additionalHeaders Optional additional headers to include in the request.
-     * @return array Returns an array of client options, including the headers.
+     * @return array Returns an array of client options, including the headers, the time limits and the check of redirects.
      */
     protected function getClientOptions(?array $additionalHeaders = null): array
     {
@@ -72,11 +81,32 @@ abstract class AbstractApiConnector
         if (!empty($additionalHeaders)) {
             $headers = array_merge($headers, $additionalHeaders);
         }
-        $clientOptions = [];
+        $clientOptions = [
+            'connect_timeout' => static::CONNECT_TIMEOUT,
+            'timeout' => static::REQUEST_TIMEOUT,
+            'allow_redirects' => ['on_redirect' => $this->checkRedirectTarget(...)],
+        ];
         if (!empty($headers)) {
             $clientOptions['headers'] = $headers;
         }
         return $clientOptions;
+    }
+
+    /**
+     * Guzzle only removes the headers "Authorization" and "Cookie" if a redirect leaves the server, so the API key would
+     * be sent to the other server. Only redirects on the same server and the switch from HTTP to HTTPS are followed.
+     */
+    private function checkRedirectTarget(RequestInterface $request, ResponseInterface $response, UriInterface $target): void
+    {
+        $source = $request->getUri();
+        $isSameServer = strcasecmp($source->getHost(), $target->getHost()) === 0;
+        $isSameOrigin = $source->getScheme() === $target->getScheme() && $source->getPort() === $target->getPort();
+        // The port is null if it is the default port of the scheme
+        $isUpgradeToHttps = $source->getScheme() === 'http' && $target->getScheme() === 'https'
+            && $source->getPort() === null && $target->getPort() === null;
+        if (!$isSameServer || (!$isSameOrigin && !$isUpgradeToHttps)) {
+            throw new \RuntimeException(sprintf('The redirect to another server (%s://%s) is not allowed', $target->getScheme(), $target->getHost()), 1798329600);
+        }
     }
 
     /**
@@ -90,10 +120,13 @@ abstract class AbstractApiConnector
     {
         $requestMethod = $this->requestMethod;
         $clientOptions = $this->getClientOptions($additionalHeaders);
-        $client = $this->httpClient ??= new Client();
         $start = hrtime(true);
         try {
-            return $client->request($requestMethod, $apiUrl, $clientOptions);
+            if ($this->httpClient !== null) {
+                return $this->httpClient->request($requestMethod, $apiUrl, $clientOptions);
+            }
+            // Applies the HTTP settings of the TYPO3 installation, e.g. the proxy
+            return GeneralUtility::makeInstance(RequestFactory::class)->request($apiUrl, $requestMethod, $clientOptions);
         } finally {
             $duration = (hrtime(true) - $start) / 1_000_000_000;
             $this->httpRequestDuration += $duration;
@@ -149,10 +182,11 @@ abstract class AbstractApiConnector
             throw new ApiUnreachableException(sprintf('Development API cache miss for "%s".', parse_url($apiUrl, PHP_URL_PATH)));
         }
 
+        $publicApiUrl = UrlUtility::removeCredentials($apiUrl);
         try {
             $response = $this->sendRequest($apiUrl, $additionalHeaders);
             if ($response->getStatusCode() === 404) {
-                throw new ApiRecordNotFoundException(sprintf('API resource "%s" was not found.', $apiUrl));
+                throw new ApiRecordNotFoundException(sprintf('API resource "%s" was not found.', $publicApiUrl));
             }
             if ($response->getStatusCode() === 200) {
                 $responseContent = $response->getBody()->getContents();
@@ -164,7 +198,7 @@ abstract class AbstractApiConnector
                 if ($isJsonResponse ? !is_array($result) : $result === '') {
                     $this->logger->error(sprintf(
                         'API request for URL "%s" returned status code %d but was empty or invalid JSON',
-                        $apiUrl,
+                        $publicApiUrl,
                         $response->getStatusCode()
                     ));
                     return null;
@@ -172,7 +206,7 @@ abstract class AbstractApiConnector
                 if ($isJsonResponse && array_key_exists('error', $result)) {
                     $errorMessage = sprintf(
                         'API request for URL "%s" returned status code %d but was invalid: %s',
-                        $apiUrl,
+                        $publicApiUrl,
                         $response->getStatusCode(),
                         $result['error']
                     );
@@ -189,7 +223,7 @@ abstract class AbstractApiConnector
 
             $this->logger->error(sprintf(
                 'API request for URL "%s" failed with status code %d: %s',
-                $apiUrl,
+                $publicApiUrl,
                 $response->getStatusCode(),
                 $response->getReasonPhrase()
             ));
@@ -197,13 +231,24 @@ abstract class AbstractApiConnector
         } catch (ApiRecordNotFoundException | ApiUnreachableException $e) {
             throw $e;
         } catch (RequestException $e) {
-            $message = sprintf(
-                'API request for URL "%s" failed with Guzzle exception: %s',
-                $apiUrl,
-                $e->getMessage()
-            );
+            // In Guzzle 8 only the exceptions with a response provide this method
+            $response = method_exists($e, 'getResponse') ? $e->getResponse() : null;
+            if ($response !== null) {
+                $message = sprintf(
+                    'API request for URL "%s" failed with status code %d: %s',
+                    $publicApiUrl,
+                    $response->getStatusCode(),
+                    UrlUtility::removeCredentials($this->getErrorDetail($response) ?? $response->getReasonPhrase())
+                );
+            } else {
+                $message = sprintf(
+                    'API request for URL "%s" failed with Guzzle exception: %s',
+                    $publicApiUrl,
+                    UrlUtility::removeCredentials($e->getMessage())
+                );
+            }
             $this->logger->error($message);
-            if ($e instanceof BadResponseException && $e->getResponse()->getStatusCode() === 404) {
+            if ($response?->getStatusCode() === 404) {
                 throw new ApiRecordNotFoundException($message, 0, $e);
             }
             throw new ApiUnreachableException($message, 1735485432, $e);
@@ -211,12 +256,23 @@ abstract class AbstractApiConnector
             // Catch any other potential errors during the API call or processing
             $message = sprintf(
                 'An unexpected error occurred during API request or processing for URL "%s": %s',
-                $apiUrl,
-                $e->getMessage()
+                $publicApiUrl,
+                UrlUtility::removeCredentials($e->getMessage())
             );
             $this->logger->error($message);
             throw new ApiUnreachableException($message, 1735485433, $e);
         }
+    }
+
+    /**
+     * Returns the description of the error provided by the API. The message of the Guzzle exception can't be used,
+     * because it contains only the first characters of the response.
+     */
+    private function getErrorDetail(ResponseInterface $response): ?string
+    {
+        $error = json_decode((string)$response->getBody(), true);
+        $detail = is_array($error) ? ($error['detail'] ?? $error['hydra:description'] ?? null) : null;
+        return is_string($detail) && $detail !== '' ? mb_substr($detail, 0, 1000) : null;
     }
 
     /**
@@ -236,8 +292,13 @@ abstract class AbstractApiConnector
      */
     public function setBaseUrl(string $baseUrl): static
     {
-        if (!str_contains($baseUrl, 'http')) {
-            $baseUrl = 'https://' . $baseUrl;
+        $baseUrl = UrlUtility::ensureScheme(trim($baseUrl));
+        $scheme = strtolower((string)strstr($baseUrl, '://', true));
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            throw new \InvalidArgumentException('The base URL of the API must start with https:// or http://', 1798329601);
+        }
+        if ($scheme === 'http') {
+            $this->logger->warning('The base URL of the API uses HTTP, so the API key is transmitted without encryption');
         }
         $this->baseUrl = $baseUrl;
 

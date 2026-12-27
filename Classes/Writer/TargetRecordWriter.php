@@ -54,7 +54,7 @@ readonly class TargetRecordWriter
             }
         } catch (\Throwable $e) {
             $context->addTableError($targetTable, $e->getMessage());
-            $this->logger->error($e->getMessage(), ['table' => $targetTable, 'row' => $data]);
+            $this->logger->error($e->getMessage(), ['table' => $targetTable, 'importId' => $model->getSourceRecordIdentifier(), 'fields' => array_keys($data)]);
         }
     }
 
@@ -88,7 +88,7 @@ readonly class TargetRecordWriter
                 $connection->update($targetTable, $changedData, ['uid' => $uid]);
             } catch (\Throwable $e) {
                 $context->addTableError($targetTable, $e->getMessage());
-                $this->logger->error($e->getMessage(), ['table' => $targetTable, 'uid' => $uid, 'row' => $changedData]);
+                $this->logger->error($e->getMessage(), ['table' => $targetTable, 'uid' => $uid, 'fields' => array_keys($changedData)]);
             }
             $mapping->addProcessed($targetTable, $uid, true, false);
             $events[] = new RecordUpdatedEvent($uid, $targetTable, $model, $context);

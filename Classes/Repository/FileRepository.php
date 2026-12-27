@@ -7,13 +7,20 @@ namespace BrainAppeal\BrainImport\Repository;
 use BrainAppeal\BrainImport\DataCollection\DevelopmentMediaCache;
 use BrainAppeal\BrainImport\Event\FileDownloadFailedException;
 use BrainAppeal\BrainImport\Exception\ApiUnreachableException;
+use BrainAppeal\BrainImport\Exception\ForbiddenDownloadTargetException;
 use BrainAppeal\BrainImport\Utility\CategoryUtility;
-use GuzzleHttp\Client;
+use BrainAppeal\BrainImport\Utility\DownloadTargetValidator;
+use BrainAppeal\BrainImport\Utility\UrlUtility;
 use GuzzleHttp\Exception\GuzzleException;
-use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriComparator;
+use GuzzleHttp\Psr7\UriResolver;
+use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\Mime\MimeTypes;
 use TYPO3\CMS\Core\Core\Environment;
+use TYPO3\CMS\Core\Http\RequestFactory;
 use TYPO3\CMS\Core\Resource\Enum\DuplicationBehavior;
 use TYPO3\CMS\Core\Resource\Exception\ExistingTargetFileNameException;
 use TYPO3\CMS\Core\Resource\Exception\FolderDoesNotExistException;
@@ -33,6 +40,18 @@ class FileRepository extends AbstractFileRepository
     protected array $localCacheAllowedFileTypes = [];
 
     private static ?int $indexedStorageUid = null;
+
+    /**
+     * Limits in seconds, so that a server that doesn't respond can't block the import; Guzzle waits forever by default
+     */
+    private const DOWNLOAD_TIME_LIMITS = ['connect_timeout' => 10, 'timeout' => 300];
+
+    /**
+     * Upper limit in seconds for the waiting time requested by a server, so that it can't block the import
+     */
+    private const MAX_RETRY_DELAY = 120;
+
+    private const MAX_DOWNLOAD_REDIRECTS = 5;
 
     public function checkTargetFolderIsAccessible(string $targetFolderIdentifier, bool $refreshStorageIndex = true): ?Folder
     {
@@ -134,15 +153,19 @@ class FileRepository extends AbstractFileRepository
      * @param string[] $allowedExtensions Optional list of allowed file extensions
      * @param array $clientOptions
      * @param int $downloadAttemptCount
+     * @param string|null $sourceBaseUri Base URI of the API; files of this server are always downloaded, all other
+     *        files only if the server has a public address or is part of the extension setting "allowed_file_hosts"
      * @return array{file: string, extension: string, mimeType: string|null}
      */
     public function downloadFile(
         string $url,
         array $allowedExtensions = [],
         array $clientOptions = [],
-        int $downloadAttemptCount = 0
+        int $downloadAttemptCount = 0,
+        ?string $sourceBaseUri = null
     ): array {
         $tempFile = GeneralUtility::tempnam('import_');
+        $publicUrl = UrlUtility::removeCredentials($url);
 
         $cacheMode = getenv('BRAIN_IMPORT_MEDIA_CACHE_MODE');
         $mediaCache = in_array($cacheMode, ['record', 'replay'], true) && Environment::getContext()->isDevelopment()
@@ -156,35 +179,35 @@ class FileRepository extends AbstractFileRepository
             @unlink($tempFile);
             throw new ApiUnreachableException(sprintf('Development media cache miss (%s).', basename($cachePath)));
         } else {
-            $client = GeneralUtility::makeInstance(Client::class, $clientOptions);
             try {
-                $response = $client->get($url, ['sink' => $tempFile]);
+                $response = $this->requestFile($url, ['sink' => $tempFile] + $clientOptions + self::DOWNLOAD_TIME_LIMITS, $sourceBaseUri);
+            } catch (ForbiddenDownloadTargetException $e) {
+                @unlink($tempFile);
+                throw new FileDownloadFailedException(sprintf('Download of %s was blocked: %s', $publicUrl, $e->getMessage()), true, 0, $e);
             } catch (GuzzleException $e) {
                 $keepExistingFile = true;
                 $statusCode = $e->getCode();
                 // Add detailed information about the Request and Response (if available).
-                if ($e instanceof BadResponseException) {
-                    $response = $e->getResponse();
+                // In Guzzle 8 only the exceptions with a response provide this method
+                $response = $e instanceof RequestException && method_exists($e, 'getResponse') ? $e->getResponse() : null;
+                if ($response !== null) {
                     $statusCode = $response->getStatusCode();
                     if ($downloadAttemptCount < 3 && $response->getStatusCode() === 429) {
                         $retryAfter = (int)($response->getHeader('Retry-After')[0] ?? 5);
-                        if ($retryAfter < 5) {
-                            $retryAfter = 5;
-                        }
-                        $waitForSeconds = $retryAfter + 3;
-                        $this->logger->warning(sprintf('Rate limit exceeded for URL %s. Retrying in %d seconds.', $url, $waitForSeconds));
+                        $waitForSeconds = min(max($retryAfter, 5) + 3, self::MAX_RETRY_DELAY);
+                        $this->logger->warning(sprintf('Rate limit exceeded for URL %s. Retrying in %d seconds.', $publicUrl, $waitForSeconds));
                         @unlink($tempFile);
                         sleep($waitForSeconds);
-                        return self::downloadFile($url, $allowedExtensions, $clientOptions, $downloadAttemptCount + 1);
+                        return $this->downloadFile($url, $allowedExtensions, $clientOptions, $downloadAttemptCount + 1, $sourceBaseUri);
                     }
                     $keepExistingFile = $response->getStatusCode() !== 404;
                 }
                 @unlink($tempFile);
-                $message = sprintf('Download of %s failed: %s', $url, $e->getMessage());
+                $message = sprintf('Download of %s failed: %s', $publicUrl, UrlUtility::removeCredentials($e->getMessage()));
                 throw new FileDownloadFailedException($message, $keepExistingFile, $statusCode, $e);
             } catch (\Throwable $e) {
                 @unlink($tempFile);
-                $message = sprintf('An unexpected error occurred during attempted file download of %s: %s', $url, $e->getMessage());
+                $message = sprintf('An unexpected error occurred during attempted file download of %s: %s', $publicUrl, UrlUtility::removeCredentials($e->getMessage()));
                 throw new FileDownloadFailedException($message, true, $e->getCode(), $e);
             }
         }
@@ -192,7 +215,7 @@ class FileRepository extends AbstractFileRepository
         if ($response->getStatusCode() !== 200) {
             @unlink($tempFile);
             $keepExistingFile = $response->getStatusCode() !== 404;
-            $message = sprintf('Download of %s failed: %s', $url, $response->getReasonPhrase());
+            $message = sprintf('Download of %s failed: %s', $publicUrl, $response->getReasonPhrase());
             throw new FileDownloadFailedException($message, $keepExistingFile, $response->getStatusCode());
         }
         $mimeType = $response->getHeader('Content-Type')[0] ?? null;
@@ -209,12 +232,12 @@ class FileRepository extends AbstractFileRepository
         }
         if (!$extension) {
             @unlink($tempFile);
-            $message = sprintf('The file extension cannot be determined for the url: %s (Response content type: %s)', $url, $mimeType);
+            $message = sprintf('The file extension cannot be determined for the url: %s (Response content type: %s)', $publicUrl, $mimeType);
             throw new FileDownloadFailedException($message, true);
         }
         if (!empty($allowedExtensions) && !in_array($extension, $allowedExtensions, true)) {
             @unlink($tempFile);
-            $message = sprintf('The file extension %s for the url %s is not allowed (%s)', $extension, $url, implode(', ', $allowedExtensions));
+            $message = sprintf('The file extension %s for the url %s is not allowed (%s)', $extension, $publicUrl, implode(', ', $allowedExtensions));
             throw new FileDownloadFailedException($message, false);
         }
         if ($cachePath !== null && $cachedMimeType === null) {
@@ -226,6 +249,40 @@ class FileRepository extends AbstractFileRepository
             }
         }
         return ['file' => $tempFile, 'mimeType' => $mimeType, 'extension' => $extension];
+    }
+
+    /**
+     * Requests a file and follows redirects. The address of each server is checked before the request, therefore the
+     * redirects can't be left to Guzzle.
+     *
+     * @param array<string, mixed> $options
+     * @throws GuzzleException
+     * @throws ForbiddenDownloadTargetException
+     */
+    private function requestFile(string $url, array $options, ?string $sourceBaseUri): ResponseInterface
+    {
+        // Applies the HTTP settings of the TYPO3 installation, e.g. the proxy
+        $requestFactory = GeneralUtility::makeInstance(RequestFactory::class);
+        $targetValidator = GeneralUtility::makeInstance(DownloadTargetValidator::class);
+        $curlOptions = ($options['curl'] ?? []) + ($GLOBALS['TYPO3_CONF_VARS']['HTTP']['curl'] ?? []);
+        $uri = new Uri($url);
+        for ($redirectCount = 0; $redirectCount <= self::MAX_DOWNLOAD_REDIRECTS; ++$redirectCount) {
+            $uri = $targetValidator->normalize($uri);
+            $options['allow_redirects'] = false;
+            $options['curl'] = $targetValidator->validate($uri, $sourceBaseUri) + $curlOptions;
+            $response = $requestFactory->request((string)$uri, 'GET', $options);
+            $location = $response->getHeaderLine('Location');
+            if ($location === '' || !in_array($response->getStatusCode(), [301, 302, 303, 307, 308], true)) {
+                return $response;
+            }
+            $nextUri = UriResolver::resolve($uri, new Uri($location));
+            if (UriComparator::isCrossOrigin($uri, $nextUri)) {
+                // Headers and credentials are only intended for the original server
+                unset($options['headers'], $options['auth'], $options['cookies'], $options['cert'], $options['ssl_key']);
+            }
+            $uri = $nextUri;
+        }
+        throw new ForbiddenDownloadTargetException('Too many redirects', 1798329610);
     }
 
     /**

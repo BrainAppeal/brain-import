@@ -6,6 +6,7 @@ namespace BrainAppeal\BrainImport\Repository;
 
 use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Core\Core\Environment;
+use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\CMS\Core\Resource\Exception\FileDoesNotExistException;
 use TYPO3\CMS\Core\Resource\File;
@@ -102,6 +103,29 @@ abstract class AbstractFileRepository
             ]);
         }
         return $isDeleted;
+    }
+
+    /**
+     * Returns true if a file is used by any record: with a file reference or, e.g. for links in texts, in the reference index
+     */
+    final public function isFileInUse(int $sysFileUid): bool
+    {
+        $referenceCount = $this->connectionPool->getConnectionForTable('sys_file_reference')
+            ->count('*', 'sys_file_reference', ['uid_local' => $sysFileUid, 'deleted' => 0]);
+        if ($referenceCount > 0) {
+            return true;
+        }
+        $queryBuilder = $this->connectionPool->getQueryBuilderForTable('sys_refindex');
+        return (int)$queryBuilder->count('*')
+            ->from('sys_refindex')
+            ->where(
+                $queryBuilder->expr()->eq('ref_table', $queryBuilder->createNamedParameter('sys_file')),
+                $queryBuilder->expr()->eq('ref_uid', $queryBuilder->createNamedParameter($sysFileUid, Connection::PARAM_INT)),
+                // Every file has metadata, and the file references have already been checked
+                $queryBuilder->expr()->notIn('tablename', $queryBuilder->createNamedParameter(['sys_file_metadata', 'sys_file_reference'], Connection::PARAM_STR_ARRAY))
+            )
+            ->executeQuery()
+            ->fetchOne() > 0;
     }
 
     /**

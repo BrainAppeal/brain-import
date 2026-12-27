@@ -12,6 +12,7 @@ use TYPO3\CMS\Core\Database\Query\Restriction\DeletedRestriction;
 use TYPO3\CMS\Core\DataHandling\DataHandler;
 use TYPO3\CMS\Core\Resource\Exception\FileDoesNotExistException;
 use TYPO3\CMS\Core\Resource\Exception\InsufficientFolderAccessPermissionsException;
+use TYPO3\CMS\Core\Resource\File;
 use TYPO3\CMS\Core\Resource\Folder;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Utility\StringUtility;
@@ -33,31 +34,50 @@ class FileReferenceRepository extends AbstractFileRepository
         $connection = $connectionPool->getConnectionForTable($refTable);
         // Delete all file references and the referenced files for this table
         foreach ($tablesWithFileReferences as $table) {
-            $fileRefResult = $this->getFileReferencesForTableRecordList($table, []);
-            while ($refRow = $fileRefResult->fetchAssociative()) {
-                $fileReferenceModel = new ImportFileReferenceModel($refRow);
-                $this->deleteFileAndFileReference($fileReferenceModel);
-            }
-            $fileRefResult->free();
-            $sql = sprintf('DELETE FROM sys_file_reference WHERE tablenames = :table AND uid_foreign NOT IN (SELECT uid FROM %s)', $table);
-            $params = [
-                'table' => $table,
-            ];
-
-            $types = [
-                'table' => Connection::PARAM_STR,
-            ];
-
-            try {
-                $connection->executeStatement($sql, $params, $types);
-            } catch (Exception $e) {
-                $this->logger->error(sprintf('Deleting obsolete records failed for table %s: %s', $table, $e->getMessage()));
+            $fileUids = $connection->select(['uid_local'], $refTable, ['tablenames' => $table])->fetchFirstColumn();
+            // The references of all languages must be deleted first, otherwise the files are still in use
+            $connection->delete($refTable, ['tablenames' => $table]);
+            foreach (array_unique(array_map(intval(...), $fileUids)) as $fileUid) {
+                if (!$this->isFileInUse($fileUid)) {
+                    $this->deleteFileByUid($fileUid);
+                }
             }
         }
     }
 
     /**
+     * Deletes the file references of records that don't exist anymore. The files themselves are deleted afterwards,
+     * if they are not used by other records (@see checkFileReferencesInFolder)
+     *
+     * @param string[] $tablesWithFileReferences
+     */
+    public function deleteReferencesOfMissingRecords(array $tablesWithFileReferences): void
+    {
+        $connection = $this->connectionPool->getConnectionForTable('sys_file_reference');
+        foreach ($tablesWithFileReferences as $table) {
+            $sql = sprintf(
+                'DELETE FROM sys_file_reference WHERE tablenames = :table AND uid_foreign NOT IN (SELECT uid FROM %s)',
+                $connection->quoteIdentifier($table)
+            );
+            try {
+                $connection->executeStatement($sql, ['table' => $table], ['table' => Connection::PARAM_STR]);
+            } catch (Exception $e) {
+                $this->logger->error(sprintf('Deleting the file references of missing records failed for table %s: %s', $table, $e->getMessage()));
+            }
+        }
+    }
+
+    /**
+     * Only files downloaded by the import contain the hash of their URL in the name (@see FileWriter)
+     */
+    private function isDownloadedFile(File $file): bool
+    {
+        return preg_match('/_[0-9a-f]{40}\.[^.]+$/', $file->getName()) === 1;
+    }
+
+    /**
      * Checks file references within a folder and performs cleanup of orphaned or missing files and their references.
+     * Files that were not created by the import are never deleted, because the folder may also be used by editors.
      *
      * @param Folder $folder The folder whose file references should be checked.
      * The folder is validated for sufficient access permissions, and its files and references are processed.
@@ -89,6 +109,9 @@ class FileReferenceRepository extends AbstractFileRepository
         foreach ($files as $file) {
             $referencesForFile = $referencesByFileUid[$file->getUid()] ?? [];
             if (empty($referencesForFile)) {
+                if (!$this->isDownloadedFile($file) || $this->isFileInUse($file->getUid())) {
+                    continue;
+                }
                 $this->logger->info(sprintf('Deleting orphaned file %s', $file->getName()));
                 $file->delete();
             } elseif ($file->isMissing()) {
@@ -108,16 +131,17 @@ class FileReferenceRepository extends AbstractFileRepository
     }
 
     /**
-     * Handles the deletion of a single file reference if its associated local file is missing or removed.
+     * Deletes a file reference and its file. The file is kept if it is used by other records.
      *
      * @param ImportFileReferenceModel $fileReferenceModel
      *        Mapping info for a file reference (field name, table, target record UID)
-     * @return bool
+     * @return bool False if the file could not be deleted
      */
     public function deleteFileAndFileReference(ImportFileReferenceModel $fileReferenceModel): bool
     {
         $this->deleteFileReference($fileReferenceModel);
-        return $this->deleteFileByUid($fileReferenceModel->getUidLocal());
+        $fileUid = $fileReferenceModel->getUidLocal();
+        return $this->isFileInUse($fileUid) || $this->deleteFileByUid($fileUid);
     }
 
     /**
@@ -250,13 +274,19 @@ class FileReferenceRepository extends AbstractFileRepository
         $connection->delete($refTable, [
             'uid' => $fileReferenceUid,
         ]);
+        // Only file fields have a reference count
+        if (($GLOBALS['TCA'][$table]['columns'][$fieldName]['config']['type'] ?? null) !== 'file') {
+            $this->logger->warning(sprintf('File reference %d belongs to an unknown file field, the reference count was not updated', $fileReferenceUid));
+            return;
+        }
         // Decrease the reference count
+        $quotedFieldName = $connection->quoteIdentifier($fieldName);
         /** @noinspection SqlResolve */
         $sql = sprintf(
             'UPDATE %s SET %s = GREATEST(%s - 1, 0) WHERE uid = :uid',
-            $table,
-            $fieldName,
-            $fieldName
+            $connection->quoteIdentifier($table),
+            $quotedFieldName,
+            $quotedFieldName
         );
         try {
             $connection->executeStatement($sql, ['uid' => $uid]);
@@ -264,6 +294,18 @@ class FileReferenceRepository extends AbstractFileRepository
             $this->logger->error(sprintf('Deleting file reference %d from table %s failed', $fileReferenceUid, $table));
             // Error is ignored because it has no consequences
         }
+    }
+
+    /**
+     * Increases the reference counter field of a record
+     */
+    private function increaseReferenceCount(Connection $connection, string $table, string $fieldName, int $recordId): void
+    {
+        $quotedFieldName = $connection->quoteIdentifier($fieldName);
+        $connection->executeStatement(
+            sprintf('UPDATE %s SET %s = %s + 1 WHERE uid = :uid', $connection->quoteIdentifier($table), $quotedFieldName, $quotedFieldName),
+            ['uid' => $recordId]
+        );
     }
 
     /**
@@ -348,8 +390,7 @@ class FileReferenceRepository extends AbstractFileRepository
                     $fileReferenceRecord['crdate'] = time();
                     $fileReferenceRecord['tstamp'] = time();
                     $connection->insert($refTable, $fileReferenceRecord);
-                    $refCountSql = sprintf('UPDATE %s SET %s = %s + 1 WHERE uid = %d', $table, $fieldName, $fieldName, $recordId);
-                    $connection->executeStatement($refCountSql);
+                    $this->increaseReferenceCount($connection, $table, $fieldName, $recordId);
                 }
             }
             return true;
@@ -376,8 +417,7 @@ class FileReferenceRepository extends AbstractFileRepository
                 $fileReferenceRecord['crdate'] = time();
                 $fileReferenceRecord['tstamp'] = time();
                 $connection->insert($refTable, $fileReferenceRecord);
-                $refCountSql = sprintf('UPDATE %s SET %s = %s + 1 WHERE uid = %d', $table, $fieldName, $fieldName, $recordId);
-                $connection->executeStatement($refCountSql);
+                $this->increaseReferenceCount($connection, $table, $fieldName, $recordId);
             }
         }
         if (!empty($dataHandler->errorLog)) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace BrainAppeal\BrainImport;
 
+use BrainAppeal\BrainImport\Configuration\ImportConfigurationValidator;
 use BrainAppeal\BrainImport\DataCollection\AbstractDataCollection;
 use BrainAppeal\BrainImport\DataTransformer\DataTransformerFactory;
 use BrainAppeal\BrainImport\Event\AfterDataCollectionCompletedEvent;
@@ -12,6 +13,7 @@ use BrainAppeal\BrainImport\Event\BeforeImportStartedEvent;
 use BrainAppeal\BrainImport\Event\ImportFinishEvent;
 use BrainAppeal\BrainImport\Event\ImportRunCompletedEvent;
 use BrainAppeal\BrainImport\Exception\ImportAlreadyRunningException;
+use BrainAppeal\BrainImport\Exception\ImportTcaConfigurationException;
 use BrainAppeal\BrainImport\Exception\StopImportException;
 use BrainAppeal\BrainImport\Model\AbstractImportOptions;
 use BrainAppeal\BrainImport\Repository\ImportEntryManager;
@@ -22,6 +24,9 @@ use Doctrine\DBAL\Exception;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use TYPO3\CMS\Core\Locking\Exception\LockAcquireWouldBlockException;
+use TYPO3\CMS\Core\Locking\LockFactory;
+use TYPO3\CMS\Core\Locking\LockingStrategyInterface;
 use TYPO3\CMS\Core\Resource\Exception\FolderDoesNotExistException;
 
 /**
@@ -42,6 +47,8 @@ class Importer
         protected readonly ImportRecordWorkflow $processing,
         protected readonly LoggerInterface $logger,
         protected EventDispatcherInterface $eventDispatcher,
+        private readonly ImportConfigurationValidator $configurationValidator,
+        protected readonly LockFactory $lockFactory,
     ) {}
 
     public function setOutput(OutputInterface $output): void
@@ -50,7 +57,10 @@ class Importer
     }
 
     /**
-     * Run import for the given import source and options
+     * Run import for the given import source and options. Only one process at a time may import a source, because all
+     * storage pages of a source use the same target tables and file folders. The lock is released by the system if the
+     * process is aborted; the running flag of the import entry remains set in this case and is reset by the option
+     * "stopPrevious".
      *
      * @param AbstractDataCollection $dataCollection
      * @param AbstractImportOptions $importOptions
@@ -58,16 +68,53 @@ class Importer
      * @throws Exception
      * @throws FolderDoesNotExistException
      * @throws ImportAlreadyRunningException
+     * @throws ImportTcaConfigurationException
      */
     public function run(AbstractDataCollection $dataCollection, AbstractImportOptions $importOptions): int
+    {
+        $lock = $this->acquireLock($importOptions->getImportSource());
+        try {
+            return $this->runLocked($dataCollection, $importOptions);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @throws ImportAlreadyRunningException
+     */
+    private function acquireLock(string $importSource): LockingStrategyInterface
+    {
+        $capabilities = LockingStrategyInterface::LOCK_CAPABILITY_EXCLUSIVE | LockingStrategyInterface::LOCK_CAPABILITY_NOBLOCK;
+        $lock = $this->lockFactory->createLocker('brain_import_' . $importSource, $capabilities);
+        try {
+            $isAcquired = $lock->acquire($capabilities);
+        } catch (LockAcquireWouldBlockException $exception) {
+            throw ImportAlreadyRunningException::forImportSource($importSource, $exception);
+        }
+        if (!$isAcquired) {
+            throw ImportAlreadyRunningException::forImportSource($importSource);
+        }
+        return $lock;
+    }
+
+    /**
+     * @throws Exception
+     * @throws FolderDoesNotExistException
+     * @throws ImportAlreadyRunningException
+     * @throws ImportTcaConfigurationException
+     */
+    private function runLocked(AbstractDataCollection $dataCollection, AbstractImportOptions $importOptions): int
     {
         $startTime = microtime(true);
         $importSource = $importOptions->getImportSource();
         $context = $this->importContextRegistry->create($importOptions);
         try {
             $this->transformers->startRun($importSource);
+            $this->validateConfiguration($importSource);
             $event = new BeforeImportStartedEvent($context);
             $this->eventDispatcher->dispatch($event);
+            $dataCollection->startNewRun($context);
             $this->checkImportSourceAvailability($dataCollection, $context);
             if ($importOptions->isStopPrevious()) {
                 $this->importEntryManager->stopImportEntriesMarkedAsRunning();
@@ -120,6 +167,31 @@ class Importer
         } finally {
             $this->importContextRegistry->destroy();
             $this->output = null;
+        }
+    }
+
+    /**
+     * Stops the run before anything is written if the mapping contains errors. Warnings are logged.
+     *
+     * @throws ImportTcaConfigurationException
+     */
+    private function validateConfiguration(string $importSource): void
+    {
+        $errors = [];
+        foreach ($this->transformers->getTableNamesForImportGroup($importSource) as $table) {
+            foreach ($this->configurationValidator->validate($table) as $problem) {
+                if ($problem->isError) {
+                    $errors[] = (string)$problem;
+                } else {
+                    $this->logger->warning('Import configuration: ' . $problem, ['importSource' => $importSource]);
+                }
+            }
+        }
+        if ($errors) {
+            throw new ImportTcaConfigurationException(
+                sprintf("Invalid import configuration for source %s:\n%s", $importSource, implode("\n", $errors)),
+                1798387200
+            );
         }
     }
 

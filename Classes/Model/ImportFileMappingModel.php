@@ -14,6 +14,7 @@ class ImportFileMappingModel extends AbstractImportModel
 
     protected ?ImportFileReferenceModel $fileReferenceModel = null;
     protected array $clientOptions = [];
+    protected ?string $sourceBaseUri = null;
     protected array $metaData = [];
     protected string $fileName;
 
@@ -129,6 +130,19 @@ class ImportFileMappingModel extends AbstractImportModel
     public function getClientOptions(): array
     {
         return $this->clientOptions;
+    }
+
+    /**
+     * Base URI of the system that provides the records; files may always be downloaded from this server
+     */
+    public function setSourceBaseUri(?string $sourceBaseUri): void
+    {
+        $this->sourceBaseUri = $sourceBaseUri;
+    }
+
+    public function getSourceBaseUri(): ?string
+    {
+        return $this->sourceBaseUri;
     }
 
     public function setMetaData(array $metaData): void

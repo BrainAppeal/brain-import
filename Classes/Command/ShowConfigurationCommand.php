@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace BrainAppeal\BrainImport\Command;
 
+use BrainAppeal\BrainImport\Configuration\ImportConfigurationValidator;
 use BrainAppeal\BrainImport\Configuration\ImportTableConfigurationProvider;
 use BrainAppeal\BrainImport\DataTransformer\DataTransformerFactory;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -22,7 +23,8 @@ class ShowConfigurationCommand extends Command
 {
     public function __construct(
         protected readonly DataTransformerFactory $dataTransformerFactory,
-        protected ImportTableConfigurationProvider $importTableConfigurationProvider
+        protected ImportTableConfigurationProvider $importTableConfigurationProvider,
+        private readonly ImportConfigurationValidator $configurationValidator,
     ) {
         parent::__construct();
     }
@@ -35,7 +37,7 @@ class ShowConfigurationCommand extends Command
         $groupKeys = implode(', ', $this->dataTransformerFactory->getRegisteredGroupKeys());
         $this
             ->setHelp('
-Shows information about the import configuration.
+Shows information about the import configuration and checks it. Returns 1 if the configuration contains errors.
 
 Import sources: ' . $groupKeys . '
 ')
@@ -52,7 +54,7 @@ Import sources: ' . $groupKeys . '
         $importGroupKeys = $this->dataTransformerFactory->getRegisteredGroupKeys();
         if (empty($importGroupKeys)) {
             $io->title('No import groups configured');
-            $io->note('Configure new import groups in the TCA configuration');
+            $io->note('Register an import definition and map a table to configure an import group');
             return Command::SUCCESS;
         }
         $groupKey = null;
@@ -77,6 +79,9 @@ Import sources: ' . $groupKeys . '
         }
 
         $io->title('Import configuration details');
+        if (!$this->showProblems($io, $table !== null ? [$table] : $this->getTables($groupKey !== null ? [$groupKey] : $importGroupKeys))) {
+            return Command::FAILURE;
+        }
         if ($table) {
             if ($targetField) {
                 $io->section('Complete configuration for field "' . $table . '.' . $targetField . '"');
@@ -96,6 +101,46 @@ Import sources: ' . $groupKeys . '
         }
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * @param string[] $groupKeys
+     * @return string[]
+     */
+    private function getTables(array $groupKeys): array
+    {
+        return array_merge(...array_map(
+            fn(string $groupKey): array => array_values($this->dataTransformerFactory->getTableNamesForImportGroup($groupKey)),
+            array_values($groupKeys)
+        ));
+    }
+
+    /**
+     * Displays the problems in the configuration of the given tables.
+     *
+     * @param string[] $tables
+     * @return bool False if the configuration contains errors. The details can't be shown in this case.
+     */
+    private function showProblems(SymfonyStyle $io, array $tables): bool
+    {
+        $errors = [];
+        $warnings = [];
+        foreach ($tables as $table) {
+            foreach ($this->configurationValidator->validate($table) as $problem) {
+                if ($problem->isError) {
+                    $errors[] = (string)$problem;
+                } else {
+                    $warnings[] = (string)$problem;
+                }
+            }
+        }
+        if ($warnings) {
+            $io->warning($warnings);
+        }
+        if ($errors) {
+            $io->error($errors);
+        }
+        return !$errors;
     }
 
     /**

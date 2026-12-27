@@ -53,7 +53,7 @@ final class ImportTableConfigurationProvider
     }
 
     /**
-     * Retrieves the import configuration for the specified table from the TCA.
+     * Retrieves the import configuration for the specified table from the mapping provider of its import.
      *
      * @param string $table Name of the table for which the import configuration is retrieved.
      * @return array<string, mixed> The import configuration associated with the specified table.
@@ -62,9 +62,9 @@ final class ImportTableConfigurationProvider
     protected function getImportConfiguration(string $table): array
     {
         $definition = $this->definitions->forTable($table);
-        $importConfiguration = $definition ? $GLOBALS['TCA'][$table][$definition->tcaKey] : [];
+        $importConfiguration = $definition?->mappingProvider->getTableOptions($definition, $table);
         if (empty($importConfiguration)) {
-            throw new ImportTcaConfigurationException('Can\'t get import configuration for table "' . $table . '": TCA import configuration missing.', 1751549546);
+            throw new ImportTcaConfigurationException('Can\'t get import configuration for table "' . $table . '": Import configuration missing.', 1751549546);
         }
         return $importConfiguration;
     }
@@ -114,7 +114,7 @@ final class ImportTableConfigurationProvider
                 $importGroupKey,
                 $importConfiguration,
                 $this->getTableColumns($table),
-                $this->definitions->forGroup($importGroupKey)->tcaKey,
+                $this->definitions->forGroup($importGroupKey),
             );
         }
 

@@ -21,4 +21,14 @@ class ImportAlreadyRunningException extends \Exception
         $message = sprintf('Import %d is already running.', $importId);
         parent::__construct($message, $code, $previous);
     }
+
+    /**
+     * Another process holds the lock of the import source; the uid of its import entry is not known
+     */
+    public static function forImportSource(string $importSource, ?\Throwable $previous = null): self
+    {
+        $exception = new self(0, 429, $previous);
+        $exception->message = sprintf('Another import for source %s is already running.', $importSource);
+        return $exception;
+    }
 }

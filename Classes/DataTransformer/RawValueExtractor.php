@@ -27,6 +27,11 @@ class RawValueExtractor
         $rawValue = $mapEntry->getDefault();
         if (empty($importField)) {
             $importField = $mapEntry->getFieldOrFieldList();
+            // Fields can be renamed on the remote system: Use the previous name if the current one doesn't exist
+            $fallbackField = $mapEntry->get('fallback_field');
+            if ($fallbackField && is_string($importField) && !array_key_exists($importField, $rawData) && array_key_exists($fallbackField, $rawData)) {
+                $importField = $fallbackField;
+            }
         }
         if (!empty($importField)) {
             $rawValue = $this->getRawValueForField($importField, $rawData);

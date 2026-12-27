@@ -390,6 +390,8 @@ readonly class ImportRecordWorkflow
             $data = $rawDataConverter->convert($context, $model, $this->referenceResolver);
         } catch (RecordInvalidException $e) {
             $this->logger->warning(sprintf('Skipping record %s: %s because the record is invalid: %s', $model->getTargetTable(), $model->getSourceRecordIdentifier(), $e->getMessage()));
+            // The files can't be processed without a target record, and unprocessed files prevent the completion of the import
+            $model->setFilesProcessed(true);
             return null;
         }
         if ($deletedField) {

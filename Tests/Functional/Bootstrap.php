@@ -8,7 +8,11 @@ $loader = require getcwd() . '/vendor/autoload.php';
 $packageRoot = dirname(__DIR__, 2);
 $loader->addPsr4('BrainAppeal\\BrainImport\\', $packageRoot . '/Classes');
 $loader->addPsr4('BrainAppeal\\BrainImport\\Tests\\', $packageRoot . '/Tests');
-foreach (glob($packageRoot . '/Examples/*/composer.json') as $composerFile) {
+$extensionManifests = [
+    ...glob($packageRoot . '/Examples/*/composer.json'),
+    ...glob($packageRoot . '/Tests/Functional/Fixtures/Extensions/*/composer.json'),
+];
+foreach ($extensionManifests as $composerFile) {
     $manifest = json_decode((string)file_get_contents($composerFile), true, flags: JSON_THROW_ON_ERROR);
     foreach ($manifest['autoload']['psr-4'] ?? [] as $namespace => $path) {
         $loader->addPsr4($namespace, dirname($composerFile) . '/' . $path);

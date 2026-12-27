@@ -63,6 +63,11 @@ readonly class NormalizerStrategyRegistry
         return null;
     }
 
+    public static function supports(string $normalizerKey): bool
+    {
+        return self::getSupportingClass($normalizerKey) !== null;
+    }
+
     /**
      * @param string $normalizerKey
      * @param ImportFieldConfigurationModel $mapEntry

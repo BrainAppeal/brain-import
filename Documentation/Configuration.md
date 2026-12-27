@@ -1,6 +1,7 @@
 # Configuration reference
 
 * [Import definition](#import-definition)
+* [Mapping outside of the TCA](#mapping-outside-of-the-tca)
 * [Storage tables](#storage-tables)
 * [Target tables](#target-tables)
 * [TCA: table options](#tca-table-options)
@@ -11,7 +12,7 @@
 * [Files](#files)
 * [Import options](#import-options)
 * [Console command](#console-command)
-* [Inspecting the configuration](#inspecting-the-configuration)
+* [Inspecting and checking the configuration](#inspecting-and-checking-the-configuration)
 
 ## Import definition
 
@@ -35,6 +36,57 @@ services:
 * A group may only belong to one definition. Each target table belongs to the group named in its TCA.
 * Use one definition per extension. Several groups of one extension may share the storage tables; each group gets
   its own runs.
+* `customOptions` (optional) lists additional mapping options that are read by your own code, e.g.
+  `$customOptions: [mySizeField]`. Other unknown options are [reported](#inspecting-and-checking-the-configuration).
+
+## Mapping outside of the TCA
+
+The mapping is read from the TCA by default. This is the recommended place: the TCA already describes relations,
+languages and field types, and other extensions can change the mapping in `Configuration/TCA/Overrides`.
+
+To keep the mapping elsewhere, implement `ImportMappingProviderInterface` and pass the service to the definition.
+`$tcaKey` is `null` in this case:
+
+```yaml
+services:
+  my_extension.import_definition:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: events
+      $tcaKey: null
+      $entryTable: tx_myextension_import
+      $rowTable: tx_myextension_import_row
+      $groups: [events]
+      $mappingProvider: '@Vendor\MyExtension\Import\EventMappingProvider'
+    tags: [brain_import.definition]
+```
+
+```php
+final readonly class EventMappingProvider implements ImportMappingProviderInterface
+{
+    public function getTableOptions(ImportDefinition $definition, string $table): array
+    {
+        return match ($table) {
+            'tx_myextension_event' => ['importGroupKey' => 'events', 'referenceUid' => 'external_id'],
+            default => [], // not a target of this import
+        };
+    }
+
+    public function getFieldMappings(ImportDefinition $definition, string $table): array
+    {
+        return match ($table) {
+            'tx_myextension_event' => ['external_id' => ['field' => 'id'], 'title' => ['field' => 'title']],
+            default => [],
+        };
+    }
+}
+```
+
+* The options are the same as in the TCA, see [table options](#tca-table-options) and
+  [field options](#tca-field-options).
+* The target table still needs a TCA. Relations (`foreign_table`, `MM`), languages and field types are read from it.
+* Both methods are called often, also outside of imports. Return static or cached data.
+* A target table can only belong to one definition, regardless of where the mapping is stored.
 
 ## Storage tables
 
@@ -80,6 +132,7 @@ return [
 | `priority` | `100` | Processing order (higher first). Tables referenced by other tables automatically get a higher priority. |
 | `targetImportSourceField` | – | Column that stores the option `targetImportSource`. Allows several sources in one table. Change detection, mapping and deletion are limited to the current source. |
 | `deleteMissing` | `false` | Remove records missing in a complete export. See [Operations](Operations.md#deleting-records-missing-in-the-source). |
+| `completeList` | `false` | The collection adds a raw row for **every** source record of this table in every run, also for unchanged records. `deleteMissing` then also works in regular runs with skipped rows. See [Operations](Operations.md#deleting-records-missing-in-the-source). |
 | `excludeFromUpdateFields` | `[]` | Columns that are written when a record is created, but never compared or updated afterwards, e.g. fields that editors may change. |
 | `childRecordTypes` | – | Records nested in the source data that are imported into other tables. See [child records](#child-records). |
 | `apiEndpoint` | – | Free value for your data collection, e.g. the API path of the table. Read it with `getImportConfiguration()->getApiEndpoint()`. |
@@ -87,7 +140,7 @@ return [
 | `importField` | – | Field that contains the record in a wrapped source record, used by `extractRecordFromImportData()`. |
 | `listImportField` | – | Field that contains a list of records, used by `extractRecordListFromImportData()`. |
 
-Custom options are allowed. Read them in your code with `$transformer->getImportConfiguration()->get('myOption')`.
+Custom options are allowed if they are listed in the `customOptions` of the definition. Read them in your code with `$transformer->getImportConfiguration()->get('myOption')`.
 
 ## TCA: field options
 
@@ -104,6 +157,7 @@ Every column with an entry under the TCA key is imported:
 | Option | Description |
 |---|---|
 | `field` | Source field. A string for a top-level field, or an array for a path into nested data: `['pnx', 'display', 'title', 0]`. Fields starting with `_` are internal fields added by your code. |
+| `fallback_field` | Previous name of a renamed source field. Used if `field` (a string) does not exist in the record. |
 | `is_optional` | Do not report a missing source field. The column is then not written. |
 | `normalizer` | Normalizer for the value, see [normalizers](#normalizers). Default: derived from the database column type (`bool_as_int` for checkboxes). |
 | `collection_normalizer` | Normalizer applied to the raw value before the raw row is stored (and hashed). The field must exist in every record. |
@@ -190,7 +244,8 @@ Translated records are supported if the target table defines `languageField` and
 * Translations use the same external ID as the default language record. The importer sets `l10n_parent`.
 * Default language records are processed first.
 
-Automatic deletion is not available for translated tables. See the [event example](../Examples/example_events).
+If a default language record is [deleted](Operations.md#deleting-records-missing-in-the-source), its translations
+are deleted as well. A translation that is only missing in one language is kept. See the [event example](../Examples/example_events).
 
 ## Files
 
@@ -215,14 +270,22 @@ File columns are imported after the records have been written:
 | `is_local` | Copy local files (absolute path or relative to the project root) instead of downloading them. |
 | `name_import_field` | Source field with the file name. |
 | `timestamp_import_field`, `timestamp_normalizer` | Source field with the modification date of the file. A newer date replaces the file. |
-| `alt_text_source_field` | Source field for the `alternative` text in the file metadata. |
+| `alt_text_source_field` | Source field for the `alternative` text in the file metadata (translated records: in the file reference). |
 | `file_meta_data_fields` | Map of `sys_file_metadata` columns to source fields. |
 | `additional_fields` | Further source fields with files for the same column. |
 | `force_processing` | Process the column even if the source field is empty (e.g. to remove an existing file). |
 
 Set the option `importTargetResourceIdentifier` to the target folder, e.g. `1:/imports/events/`. File references
 are written with the DataHandler and require a backend user (the console command initializes the CLI user).
-Downloads use a plain Guzzle client without the proxy settings of `$GLOBALS['TYPO3_CONF_VARS']['HTTP']`.
+Downloads use the HTTP settings of `$GLOBALS['TYPO3_CONF_VARS']['HTTP']`, e.g. the proxy.
+
+Files are only downloaded from the server of the API and from servers with a public IP address. This prevents that a
+URL in the source data is used to read from servers in the internal network. Add other internal file servers to the
+extension setting `allowed_file_hosts` of `brain_import` (comma-separated host names):
+
+```php
+$GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['brain_import']['allowed_file_hosts'] = 'media.intranet.example';
+```
 
 ## Import options
 
@@ -253,9 +316,9 @@ rejected with an `ImportOptionsConfigurationException`.
 |---|---|---|
 | `importStoragePid` | – | Storage page of the records. A console argument `pid` takes precedence. |
 | `chunkSize` | `500` | Maximum number of rows per run. Collected rows count against the limit. `0` means unlimited. |
-| `completeUpdate` | `false` | Process everything in one run (no limit). Required for deletion. |
+| `completeUpdate` | `false` | Process everything in one run (no limit). Required for deletion, except for tables with `completeList`. |
 | `forceUpdate` | `false` | Ignore hashes and modification dates and write every record again. Always starts a new run. |
-| `stopPrevious` | `false` | Reset the running flag of runs marked as running, e.g. after a crash. |
+| `stopPrevious` | `false` | Reset the running flag of runs marked as running, e.g. after a crash. Does not stop a running process. |
 | `targetImportSource` | – | Value for the `targetImportSourceField` of the target tables. |
 | `importTargetResourceIdentifier` | – | FAL folder for imported files, e.g. `1:/imports/`. |
 | `debug` | `false` | Keep the raw data of finished rows. |
@@ -301,10 +364,19 @@ final class ImportEventsCommand extends AbstractImportCommand
 }
 ```
 
-## Inspecting the configuration
+## Inspecting and checking the configuration
 
 ```bash
 vendor/bin/typo3 brain-import:show-configuration                      # all groups and tables
 vendor/bin/typo3 brain-import:show-configuration events               # one group or table
 vendor/bin/typo3 brain-import:show-configuration tx_my_event title    # resolved configuration of one field
 ```
+
+The command also checks the options of the selected tables. The same check runs at the start of every import:
+
+| Level | Examples | Command | Import |
+|---|---|---|---|
+| Error | Unknown normalizer, missing `referenceUid` column, invalid `dataTransformerClass`, `deleteMissing => 1` | Shows all errors and returns `1` | Stops with an `ImportTcaConfigurationException` before anything is written |
+| Warning | Unknown option (with a suggestion for typos), column missing in the database, unknown `custom_process` | Shows the warnings | Logs the warnings and continues |
+
+Options set to `null` are treated as not set.

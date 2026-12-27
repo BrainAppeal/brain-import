@@ -17,6 +17,8 @@ extension and test it with a copy of the production database and file storage.
 | Extension specific listener identifiers | `brain-import/…` identifiers, see [Events](Events.md) |
 | Events without import information | All events provide `getContext()` with the definition |
 | Environment variable for the media cache | `BRAIN_IMPORT_MEDIA_CACHE_MODE`, directory `var/transient/brain-import/media` |
+| Setting `allowed_file_hosts` of the extension | Same setting of `brain_import`; copy the value |
+| Lock per import source of the extension | Same lock, handled by `run()` with its own name. The old and the new importer do not lock each other. |
 | Logging a failed change detection | `UnchangedRowDetectionFailedException` stops the run |
 
 ## Steps
@@ -39,6 +41,9 @@ extension and test it with a copy of the production database and file storage.
 ## Behaviour to verify
 
 * Deletion of missing records now requires `deleteMissing => true` in the TCA and a complete run without skipped
-  rows. Tables without the option keep their records.
+  rows. Tables without the option keep their records. If the embedded copy also deleted records in regular runs, add
+  `completeList => true` to the main table and `deleteMissing => true` to its child tables.
+* Mapping errors such as unknown normalizers were ignored before and now stop the import. Run
+  `brain-import:show-configuration` first. List options that only your own code reads in `customOptions`.
 * Several imports can run one after another in one PHP process. A nested run is rejected.
 * Raw rows of older finished runs are deleted after each finished run; the run table keeps five older runs.

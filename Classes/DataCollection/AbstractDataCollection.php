@@ -33,6 +33,16 @@ abstract class AbstractDataCollection
         $this->processingStart = time();
     }
 
+    /**
+     * Resets the state of a previous import: the scheduler runs all due tasks in the same process with the same service
+     * instances. Call the parent method if you override it.
+     */
+    public function startNewRun(ImportContext $context): void
+    {
+        $this->processingStart = time();
+        $this->totalRowsToImport = 0;
+    }
+
     abstract public function canProvide(ImportContext $context): bool;
 
     /**

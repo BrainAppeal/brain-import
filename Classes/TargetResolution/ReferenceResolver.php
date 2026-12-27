@@ -73,7 +73,7 @@ readonly class ReferenceResolver extends AbstractImportRowRepository
         // Load the updated target record ID for existing records
         $includeSkipped = true;
         $queryBuilder = $this->createQueryBuilderForImportRowTable($importId, $includeSkipped);
-        $queryBuilder->select(ImportRecordModel::UNIQUE_SOURCE_IDENTIFIER_FIELD_STRING, 'sys_language_uid', 'target_record_uid', 'import_skipped')
+        $queryBuilder->select(ImportRecordModel::UNIQUE_SOURCE_IDENTIFIER_FIELD_STRING, 'sys_language_uid', 'target_record_uid')
             ->andWhere(
                 $queryBuilder->expr()->eq(
                     'source_type',
@@ -93,9 +93,6 @@ readonly class ReferenceResolver extends AbstractImportRowRepository
             $targetRecordId = (int)$row['target_record_uid'];
             $languageId = (int)$row['sys_language_uid'];
             $mapping->addIdentifierReference($targetTable, $sourceIdField, $sourceRecordId, $targetRecordId, $languageId);
-            if ($row['import_skipped']) {
-                $mapping->addSkippedUidForTable($targetTable, $targetRecordId);
-            }
         }
         $result->free();
     }
@@ -260,6 +257,12 @@ readonly class ReferenceResolver extends AbstractImportRowRepository
             }
             $queryBuilder->select(...$fields);
             $queryBuilder->from($table);
+            $targetSourceField = $context->definition->mappingProvider->getTableOptions($context->definition, $table)['targetImportSourceField'] ?? null;
+            $targetSourceValue = $context->options->getTargetImportSource();
+            if ($targetSourceField && $targetSourceValue) {
+                // The same import id may exist in each source
+                $queryBuilder->where($queryBuilder->expr()->eq($targetSourceField, $queryBuilder->createNamedParameter($targetSourceValue)));
+            }
             $result = $queryBuilder->executeQuery();
             while ($row = $result->fetchAssociative()) {
                 $languageId = $languageField ? (int)$row[$languageField] : 0;

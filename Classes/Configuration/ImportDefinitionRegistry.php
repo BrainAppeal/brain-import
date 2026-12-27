@@ -11,21 +11,23 @@ final class ImportDefinitionRegistry
     /** @var array<string, ImportDefinition> */
     private array $byGroup = [];
     /** @var array<string, ImportDefinition> */
-    private array $byKey = [];
+    private array $byId = [];
     /** @var array<string, true> */
     private array $storage = [];
 
     /** @param iterable<ImportDefinition> $definitions */
     public function __construct(iterable $definitions)
     {
-        $ids = [];
+        $tcaKeys = [];
         foreach ($definitions as $definition) {
-            if (isset($ids[$definition->id]) || isset($this->byKey[$definition->tcaKey])
+            if (isset($this->byId[$definition->id]) || ($definition->tcaKey !== null && isset($tcaKeys[$definition->tcaKey]))
                 || isset($this->storage[$definition->entryTable]) || isset($this->storage[$definition->rowTable])) {
                 throw new ImportTcaConfigurationException('Conflicting import definition: ' . $definition->id);
             }
-            $ids[$definition->id] = true;
-            $this->byKey[$definition->tcaKey] = $definition;
+            $this->byId[$definition->id] = $definition;
+            if ($definition->tcaKey !== null) {
+                $tcaKeys[$definition->tcaKey] = true;
+            }
             $this->storage[$definition->entryTable] = $this->storage[$definition->rowTable] = true;
             foreach ($definition->groups as $group) {
                 if (isset($this->byGroup[$group])) {
@@ -44,8 +46,8 @@ final class ImportDefinitionRegistry
     public function forTable(string $table): ?ImportDefinition
     {
         $match = null;
-        foreach ($this->byKey as $key => $definition) {
-            if (empty($GLOBALS['TCA'][$table][$key])) {
+        foreach ($this->byId as $definition) {
+            if ($definition->mappingProvider->getTableOptions($definition, $table) === []) {
                 continue;
             }
             if ($match !== null || $this->isStorageTable($table)) {

@@ -12,6 +12,7 @@ use BrainAppeal\BrainImport\Model\ImportFileReferenceModel;
 use BrainAppeal\BrainImport\Model\ImportRecordModel;
 use BrainAppeal\BrainImport\Repository\FileReferenceRepository;
 use BrainAppeal\BrainImport\Repository\FileRepository;
+use BrainAppeal\BrainImport\Utility\UrlUtility;
 use Doctrine\DBAL\Exception;
 use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Core\Resource\Exception\FolderDoesNotExistException;
@@ -89,6 +90,16 @@ class FileWriter
         ImportFileMappingModel $importFileMappingItem
     ): void {
         $sysFileUid = $fileReferenceModel->getUidLocal();
+        if ($importFileMappingItem->getLanguageUid() > 0) {
+            // The metadata of the file belong to the default language, translated texts are saved in the file reference
+            $alternative = $importFileMappingItem->getMetaData()['alternative'] ?? '';
+            if ($alternative !== '' && $alternative !== $fileReferenceModel->getAlternative()) {
+                $fileReferenceModel = $importFileMappingItem->getSynchronizedFileReferenceModel();
+                $fileReferenceModel->setAlternative($alternative);
+                $this->fileReferenceRepository->saveFileReference($fileReferenceModel);
+            }
+            return;
+        }
         $fileToUpdateMeta = $this->fileRepository->getValidFileOrNull($sysFileUid);
         if ($fileToUpdateMeta !== null) {
             $this->fileRepository->updateFileMetaData($fileToUpdateMeta, $importFileMappingItem->getMetaData(), $importFileMappingItem->getCategoryUidList());
@@ -209,12 +220,13 @@ class FileWriter
         }
         $fileReferenceModel = $importFileMappingItem->getFileReferenceModel();
         $uri = $importFileMappingItem->getUri();
+        $publicUri = UrlUtility::removeCredentials($uri);
         $tableName = $importFileMappingItem->getTargetTable();
         $targetField = $importFileMappingItem->getTargetField();
         $targetRecordId = $importFileMappingItem->getTargetRecordId();
         $targetFileName = $importFileMappingItem->getFileName();
         $allowedExtensions = $this->fileRepository->getAllowedFileExtensionsForTableAndField($tableName, $targetField);
-        $this->logger->info(sprintf('Downloading file %s for %s.%s:%d', $uri, $tableName, $targetField, $targetRecordId));
+        $this->logger->info(sprintf('Downloading file %s for %s.%s:%d', $publicUri, $tableName, $targetField, $targetRecordId));
         try {
             if ($importFileMappingItem->isLocal()) {
                 $fileUidByUri = $this->mapFileUidByUri[$uri] ?? null;
@@ -238,7 +250,12 @@ class FileWriter
                 $file = $this->fileRepository->getValidFileOrNull((int)$fileUidByUri);
                 $fileReferenceModel = $importFileMappingItem->getSynchronizedFileReferenceModel();
                 if ($file === null) {
-                    $downloadResult = $this->fileRepository->downloadFile($uri, $allowedExtensions, $importFileMappingItem->getClientOptions());
+                    $downloadResult = $this->fileRepository->downloadFile(
+                        $uri,
+                        $allowedExtensions,
+                        $importFileMappingItem->getClientOptions(),
+                        sourceBaseUri: $importFileMappingItem->getSourceBaseUri()
+                    );
                     $tempFile = $downloadResult['file'];
                     $extension = $downloadResult['extension'];
                     if (($lastDotPos = (int)strrpos($targetFileName, '.')) > 0) {
@@ -258,23 +275,26 @@ class FileWriter
                 }
             }
             $metaData = $importFileMappingItem->getMetaData();
-            if (!empty($metaData['alternativeText'])) {
-                $fileReferenceModel->setAlternative($metaData['alternativeText']);
+            if (!empty($metaData['alternative'])) {
+                $fileReferenceModel->setAlternative($metaData['alternative']);
             }
             $fileReferenceModel->setUidLocal($file->getUid());
-            $this->fileRepository->updateFileMetaData($file, $importFileMappingItem->getMetaData(), $importFileMappingItem->getCategoryUidList());
+            // The metadata of the file belong to the default language, translated texts are saved in the file reference
+            if ($importFileMappingItem->getLanguageUid() === 0) {
+                $this->fileRepository->updateFileMetaData($file, $metaData, $importFileMappingItem->getCategoryUidList());
+            }
             if ($this->fileReferenceRepository->saveFileReference($fileReferenceModel)) {
                 $this->logger->info(sprintf('File reference saved: %s.%s. Record UID: %s; File: %s (UID: %d)', $tableName, $targetField, $targetRecordId, $file->getIdentifier(), $file->getUid()));
                 $fileReferenceModel->setValid(true);
             } else {
-                $this->logger->error(sprintf('Error when saving file reference for %s: %s.%s: %d', $uri, $tableName, $targetField, $targetRecordId));
+                $this->logger->error(sprintf('Error when saving file reference for %s: %s.%s: %d', $publicUri, $tableName, $targetField, $targetRecordId));
             }
         } catch (FileDownloadFailedException $e) {
             if ($e->getKeepExistingFile() && $fileReferenceModel && $fileReferenceModel->getUid()
                 && $this->fileRepository->getValidFileOrNull($fileReferenceModel->getUidLocal()) !== null) {
                 $fileReferenceModel->setValid(true);
             }
-            $this->logger->error(sprintf('Creating the file reference failed for %s: %s', $uri, $e->getMessage()));
+            $this->logger->error(sprintf('Creating the file reference failed for %s: %s', $publicUri, $e->getMessage()));
         } catch (ApiUnreachableException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -283,7 +303,7 @@ class FileWriter
                 && $this->fileRepository->getValidFileOrNull($fileReferenceModel->getUidLocal()) !== null) {
                 $fileReferenceModel->setValid(true);
             }
-            $this->logger->error(sprintf('Saving the file or file reference failed for %s: %s (%s:%s; %s)', $uri, $e->getMessage(), $e->getFile(), $e->getLine(), $e->getTraceAsString()));
+            $this->logger->error(sprintf('Saving the file or file reference failed for %s: %s (%s:%s; %s)', $publicUri, UrlUtility::removeCredentials($e->getMessage()), $e->getFile(), $e->getLine(), UrlUtility::removeCredentials($e->getTraceAsString())));
         }
     }
 

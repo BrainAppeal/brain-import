@@ -9,6 +9,8 @@ use BrainAppeal\BrainImport\Examples\Books\BookCollection;
 use BrainAppeal\BrainImport\Examples\Books\BookImportOptions;
 use BrainAppeal\BrainImport\Importer;
 use BrainAppeal\BrainImport\Repository\ImportRecordWriter;
+use TYPO3\CMS\Core\Cache\Backend\TransientMemoryBackend;
+use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Database\Connection;
 use TYPO3\CMS\Core\Database\ConnectionPool;
 use TYPO3\TestingFramework\Core\Functional\FunctionalTestCase;
@@ -18,6 +20,13 @@ final class BookImportTest extends FunctionalTestCase
     protected array $testExtensionsToLoad = [
         IMPORT_PACKAGE_PATH,
         IMPORT_PACKAGE_PATH . '/Examples/example_books',
+    ];
+
+    protected array $configurationToUseInTestInstance = [
+        'SYS' => ['caching' => ['cacheConfigurations' => ['pages' => [
+            'backend' => TransientMemoryBackend::class,
+            'options' => ['compression' => '__UNSET'],
+        ]]]],
     ];
 
     public function testSecondImportSkipsUnchangedBooksAndKeepsTheirUids(): void
@@ -46,6 +55,24 @@ final class BookImportTest extends FunctionalTestCase
         self::assertSame($original[1]['uid'], $remaining[0]['uid']);
         self::assertNotSame($original[1]['data_hash'], $remaining[0]['data_hash']);
         self::assertSame('The Trial (revised edition)', $remaining[0]['title']);
+    }
+
+    public function testPagesAreRemovedFromCacheIfRecordsWereDeleted(): void
+    {
+        $GLOBALS['TCA'][BookCollection::TABLE]['book_import']['completeList'] = true;
+        $this->importBooks();
+        $prefix = (new BookImportOptions('books', ['importStoragePid' => 1]))->getCachePrefix();
+        $cache = $this->get(CacheManager::class)->getCache('pages');
+        $cache->set('books', ['content'], [$prefix]);
+        $cache->set('other', ['content'], ['pageId_1']);
+        $this->connection(BookCollection::TABLE)->insert(BookCollection::TABLE, ['pid' => 1, 'catalog' => 'primary', 'external_id' => 99, 'title' => 'Obsolete']);
+
+        // The unchanged books are skipped
+        self::assertSame(0, $this->importBooks());
+
+        self::assertSame([41, 42], array_map(intval(...), array_column($this->books(), 'external_id')));
+        self::assertFalse($cache->has('books'));
+        self::assertTrue($cache->has('other'));
     }
 
     public function testResumeProcessesExistingRowsWithoutStartingAnotherImport(): void

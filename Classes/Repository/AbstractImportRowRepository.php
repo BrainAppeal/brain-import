@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace BrainAppeal\BrainImport\Repository;
 
+use BrainAppeal\BrainImport\Configuration\ImportTableConfigurationModel;
 use BrainAppeal\BrainImport\Model\ImportRecordModel;
+use BrainAppeal\BrainImport\Workflow\ImportContext;
 use BrainAppeal\BrainImport\Workflow\ImportContextRegistry;
 use Doctrine\DBAL\Exception;
 use Psr\Log\LoggerInterface;
@@ -195,6 +197,64 @@ abstract readonly class AbstractImportRowRepository
             );
         }
         return $queryBuilder;
+    }
+
+    /**
+     * Returns the imported records on the storage page of the run that are not part of the run. Skipped rows count as part
+     * of the run. Records without external ID are never returned, because they were added manually. The translations of
+     * obsolete records are not returned either.
+     *
+     * If the run or the target table is limited to an import source, only the records of the current source are returned.
+     *
+     * @return int[]
+     * @throws Exception
+     */
+    public function findObsoleteTargetRecordUids(ImportContext $context, ImportTableConfigurationModel $importConfiguration): array
+    {
+        $identifierField = $importConfiguration->getSourceIdentifierField();
+        $targetSourceField = $importConfiguration->getTargetImportSourceField();
+        $targetSourceValue = $context->options->getTargetImportSource();
+        if ($importConfiguration->isImportIdMappedToUidField() || empty($targetSourceField) !== empty($targetSourceValue)) {
+            // Manual records or the records of other sources can't be distinguished
+            return [];
+        }
+        $table = $importConfiguration->getTableName();
+        $connection = $this->getDatabaseConnection();
+        $sql = sprintf(
+            "SELECT p.uid
+FROM %1\$s AS p
+LEFT JOIN %2\$s AS ir
+  ON p.uid = ir.target_record_uid
+ AND ir.import_id = :importId
+ AND ir.source_type = :targetTable
+WHERE ir.target_record_uid IS NULL AND p.pid = :pid AND p.%3\$s IS NOT NULL AND p.%3\$s <> '' AND p.%3\$s <> '0'",
+            $connection->quoteIdentifier($table),
+            $connection->quoteIdentifier($context->definition->rowTable),
+            $connection->quoteIdentifier($identifierField),
+        );
+        $params = [
+            'importId' => $context->getImportId(),
+            'targetTable' => $table,
+            'pid' => $context->options->getPid(),
+        ];
+        $types = [
+            'importId' => Connection::PARAM_INT,
+            'targetTable' => Connection::PARAM_STR,
+            'pid' => Connection::PARAM_INT,
+        ];
+        if ($languageField = $importConfiguration->getLanguageField()) {
+            $languageCondition = sprintf('p.%s = 0', $connection->quoteIdentifier($languageField));
+            if ($transOrigPointerField = $importConfiguration->getTransOrigPointerField()) {
+                $languageCondition .= sprintf(' OR p.%s = 0', $connection->quoteIdentifier($transOrigPointerField));
+            }
+            $sql .= ' AND (' . $languageCondition . ')';
+        }
+        if ($targetSourceField) {
+            $sql .= sprintf(' AND p.%s = :targetSourceValue', $connection->quoteIdentifier($targetSourceField));
+            $params['targetSourceValue'] = $targetSourceValue;
+            $types['targetSourceValue'] = Connection::PARAM_STR;
+        }
+        return array_map(intval(...), $connection->executeQuery($sql, $params, $types)->fetchFirstColumn());
     }
 
     protected function getDatabaseConnection(): Connection

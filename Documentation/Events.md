@@ -35,7 +35,7 @@ time of the last finished run in the TYPO3 registry.
 | `AfterRecordsWrittenEvent` | All records of this call are written and references resolved | `getTargetUidMapping()` with created and updated UIDs per table, errors via the context |
 | `ImportRunCompletedEvent` | End of every call, also of unfinished runs | Run counters, `isImportFinished()` |
 | `ImportFinishEvent` | The run has processed all rows | Run counters, `getDeletedRowCount()` after the built-in listener |
-| `RecordDeletedEvent` | A record missing in a complete export was deleted | Table, UID, context |
+| `RecordDeletedEvent` | A record missing in the source was deleted, or a translation or inline child record of it | Table, UID, context |
 
 A call that stops at the chunk size or at the request budget dispatches `ImportRunCompletedEvent`, but no
 `ImportFinishEvent`. A run stopped with `StopImportException` (e.g. "no data has changed") does not reach the
@@ -66,7 +66,7 @@ Every event provides `getContext()`:
 | `brain-import/post-transform/record-slugs` | `AfterRecordsWrittenEvent` | Fills `slug` columns of created and updated records (of all records with `forceUpdate`). |
 | `brain-import/post-transform/clear-cache` | `AfterRecordsWrittenEvent` | Flushes the cache tag `getCachePrefix()` and the record cache tags of the written records. |
 | `brain-import/post-transform/log-problems` | `AfterRecordsWrittenEvent` | Logs cropped values. |
-| `brain-import/import/finish` | `ImportFinishEvent` | Deletes records missing in a complete export, removes old raw rows and cleans up files. |
+| `brain-import/import/finish` | `ImportFinishEvent` | Deletes records missing in the source and their file references, removes old raw rows and cleans up files. |
 | `brain-import/exclude-from-reference-index` | `IsTableExcludedFromReferenceIndexEvent` | Excludes the storage tables and all imported tables from the reference index. |
 
 Use `before` and `after` with these identifiers to order your listeners. Example: run code after the obsolete

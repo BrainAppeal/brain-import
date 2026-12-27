@@ -30,7 +30,7 @@ abstract class AbstractImportOptions
      * Fields that are optional and can be omitted from the configuration array.
      * @var string[]
      */
-    protected array $optionalExtensionConfigurationFields = ['developmentLocalCacheAgeInDays', 'forceUpdate', 'completeUpdate', 'debug', 'targetImportSource'];
+    protected array $optionalExtensionConfigurationFields = ['developmentLocalCacheAgeInDays', 'forceUpdate', 'completeUpdate', 'debug', 'targetImportSource', 'stopPrevious'];
     /**
      * The storage page ID
      */

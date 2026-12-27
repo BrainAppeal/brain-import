@@ -89,7 +89,7 @@ class ImportTableConfigurationModel
         private readonly string $importGroupKey,
         private readonly array $configuration,
         private readonly array $tableColumnInfo,
-        private readonly string $tcaKey,
+        private readonly ImportDefinition $definition,
     ) {
         $this->languageField = $GLOBALS['TCA'][$tableName]['ctrl']['languageField'] ?? null;
         $this->deletedField = $GLOBALS['TCA'][$tableName]['ctrl']['delete'] ?? null;
@@ -263,27 +263,25 @@ class ImportTableConfigurationModel
         if (!$tcaColumns) {
             throw new ImportTcaConfigurationException('Can\'t get import field map for table "' . $table . '": TCA columns configuration missing.', 1751549547);
         }
-        $tcaImportKey = $this->tcaKey;
         $importFieldMaps = [];
-        $filteredTcaColumns = array_filter($tcaColumns, static fn($config) => !empty($config[$tcaImportKey]));
-        if (empty($filteredTcaColumns)) {
-            throw new ImportTcaConfigurationException(sprintf('No import configuration exists for table "%s": Add %s setting to the TCA columns.', $table, $tcaImportKey), 1751549548);
+        $fieldMappings = $this->definition->mappingProvider->getFieldMappings($this->definition, $table);
+        if (!$fieldMappings) {
+            throw new ImportTcaConfigurationException(sprintf('No field mapping exists for table "%s" in the import "%s"%s.', $table, $this->definition->id, $this->definition->tcaKey !== null ? ': Add the key "' . $this->definition->tcaKey . '" to the TCA columns' : ''), 1751549548);
         }
         $mapColumnsByImportField = [];
-        foreach ($filteredTcaColumns as $column => $config) {
-            $importItem = $config[$tcaImportKey];
-            if (empty($config['config']['foreign_table']) && !empty($importItem['field']) && is_string($importItem['field'])) {
+        foreach ($fieldMappings as $column => $importItem) {
+            if (empty($tcaColumns[$column]['config']['foreign_table']) && !empty($importItem['field']) && is_string($importItem['field'])) {
                 $mapColumnsByImportField[$importItem['field']] = $column;
             }
         }
         $tableColumInfo = $this->tableColumnInfo;
-        foreach ($filteredTcaColumns as $column => $config) {
-            $importItem = $config[$tcaImportKey];
+        foreach ($fieldMappings as $column => $importItem) {
+            $config = $tcaColumns[$column] ?? [];
             if (!empty($config['config']['foreign_table']) && !empty($importItem['field']) && is_scalar($importItem['field'])) {
-                $config[$tcaImportKey]['raw_value_field'] = $mapColumnsByImportField[(string)$importItem['field']] ?? null;
+                $importItem['raw_value_field'] = $mapColumnsByImportField[(string)$importItem['field']] ?? null;
             }
-            $fieldConfigurationModel = new ImportFieldConfigurationModel($table, $tcaImportKey, $column, $config, $tableColumInfo[$column] ?? null);
-            $itemProcess = $config[$tcaImportKey]['custom_process'] ?? 'default';
+            $fieldConfigurationModel = new ImportFieldConfigurationModel($table, $this->definition, $column, $importItem, $config, $tableColumInfo[$column] ?? null);
+            $itemProcess = $importItem['custom_process'] ?? 'default';
             $importFieldMaps[$itemProcess][$column] = $fieldConfigurationModel;
         }
         return $importFieldMaps;

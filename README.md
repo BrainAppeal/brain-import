@@ -27,6 +27,7 @@ interrupted runs and dispatches events for your own post-processing.
 
 * **Configuration in the TCA:** map source fields to columns, including nested paths, value maps,
   normalizers, references, MM relations, inline child records, translations and files.
+* **Checked configuration:** invalid options and unknown normalizers stop the import before anything is written.
 * **Incremental imports:** a hash of every source record (or its modification date) is compared with the
   target record. Unchanged records are skipped, expensive detail requests are only made for changed records.
 * **Resumable runs:** limit the number of processed rows or API requests per run. The next run continues

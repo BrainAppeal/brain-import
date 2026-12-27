@@ -26,11 +26,6 @@ final class ImportTargetRecordMapping
     private array $tableIdMap = [];
 
     /**
-     * The uids of the records that have been skipped during the import process grouped by table
-     * @var array<string, int[]>
-     */
-    private $skippedRowsByTable = [];
-    /**
      * Map existing records loading indicators by table and field
      *
      * @var array<string, array<string, bool>>
@@ -225,15 +220,4 @@ final class ImportTargetRecordMapping
         }
         $this->manyToManyReferences[$targetTable]->addManyToManyReference($targetRecordId, $mmReferences);
     }
-
-    public function getSkippedRowsByTable(string $table): array
-    {
-        return $this->skippedRowsByTable[$table] ?? [];
-    }
-
-    public function addSkippedUidForTable(string $table, int $uid): void
-    {
-        $this->skippedRowsByTable[$table][$uid] = true;
-    }
-
 }

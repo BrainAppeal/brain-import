@@ -17,19 +17,21 @@ class ImportFieldConfigurationModel
 
     /**
      * @param string $table
-     * @param string $importKey
+     * @param ImportDefinition $definition
      * @param string $column
+     * @param array<string, mixed> $importItem Import options of the column
      * @param array<string, mixed> $tcaConfiguration
      * @param ?Column $columnInfo
      */
     public function __construct(
         string $table,
-        private readonly string $importKey,
+        private readonly ImportDefinition $definition,
         private readonly string $column,
+        array $importItem,
         array $tcaConfiguration,
         ?Column $columnInfo = null
     ) {
-        $this->initializeConfiguration($table, $tcaConfiguration, $columnInfo);
+        $this->initializeConfiguration($table, $importItem, $tcaConfiguration, $columnInfo);
     }
 
     public function getConfiguration(): array
@@ -42,13 +44,12 @@ class ImportFieldConfigurationModel
      * based on the provided configuration and column information.
      *
      * @param string $table The name of the database table being configured.
-     * @param array<string, mixed> $config The configuration settings for the table column.
+     * @param array<string, mixed> $importItem The import options of the table column.
+     * @param array<string, mixed> $config The TCA of the table column.
      * @param ?Column $columnInfo Optional additional metadata for the column, including type, length, nullable status, and other properties.
      */
-    private function initializeConfiguration(string $table, array $config, ?Column $columnInfo): void
+    private function initializeConfiguration(string $table, array $importItem, array $config, ?Column $columnInfo): void
     {
-        $tcaImportKey = $this->importKey;
-        $importItem = $config[$tcaImportKey];
         $importItem['target_field'] = $this->column;
         $importItem = $this->addReferenceMapping($table, $this->column, $importItem, $config);
         $importItem['filterMultiByte4'] = true;
@@ -201,7 +202,7 @@ class ImportFieldConfigurationModel
         $foreignMatchField = $importItem['foreign_match_field'] ?? null;
         if (empty($foreignMatchField)) {
             $foreignMatchField = ImportTableConfigurationModel::DEFAULT_UNIQUE_TARGET_IDENTIFIER_FIELD;
-            $targetImportConfiguration = $GLOBALS['TCA'][$foreignTable][$this->importKey] ?? [];
+            $targetImportConfiguration = $this->definition->mappingProvider->getTableOptions($this->definition, $foreignTable);
             if (!empty($targetImportConfiguration['referenceUid'])) {
                 $foreignMatchField = $targetImportConfiguration['referenceUid'];
             }

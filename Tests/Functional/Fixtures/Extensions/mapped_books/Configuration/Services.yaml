@@ -1,0 +1,31 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+    public: false
+
+  # Registers the only implementation of ImportMappingProviderInterface in this extension
+  BrainAppeal\BrainImport\Tests\Fixtures\MappedBooks\:
+    resource: '../Classes/*'
+
+  mapped_books.mapped:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: mapped
+      $tcaKey: null
+      $entryTable: tx_mappedbooks_import
+      $rowTable: tx_mappedbooks_import_row
+      $groups: [mapped]
+      $mappingProvider: '@BrainAppeal\BrainImport\Tests\Fixtures\MappedBooks\BookMappingProvider'
+    tags: [brain_import.definition]
+
+  # Autowired without a mapping provider: must use the TCA
+  mapped_books.tca:
+    class: BrainAppeal\BrainImport\Configuration\ImportDefinition
+    arguments:
+      $id: tca
+      $tcaKey: tca_import
+      $entryTable: tx_mappedbooks_tca_import
+      $rowTable: tx_mappedbooks_tca_import_row
+      $groups: [tca]
+    tags: [brain_import.definition]

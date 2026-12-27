@@ -6,15 +6,26 @@ namespace BrainAppeal\BrainImport\Configuration;
 
 final readonly class ImportDefinition
 {
-    /** @param non-empty-list<string> $groups */
+    /**
+     * @param string $id Unique name of the import
+     * @param ?string $tcaKey Key of the mapping in the TCA. Only null if another mapping provider is used.
+     * @param non-empty-list<string> $groups Import groups using the two storage tables
+     * @param ImportMappingProviderInterface $mappingProvider Source of the mapping, the TCA by default
+     * @param list<string> $customOptions Additional mapping options that are read by the code of your extension
+     */
     public function __construct(
         public string $id,
-        public string $tcaKey,
+        public ?string $tcaKey,
         public string $entryTable,
         public string $rowTable,
         public array $groups,
+        public ImportMappingProviderInterface $mappingProvider = new TcaImportMappingProvider(),
+        public array $customOptions = [],
     ) {
-        foreach ([$id, $tcaKey, $entryTable, $rowTable] as $key) {
+        if ($tcaKey === null && $mappingProvider instanceof TcaImportMappingProvider) {
+            throw new \InvalidArgumentException('A TCA key is required for the import definition ' . $id);
+        }
+        foreach ([$id, $tcaKey ?? $id, $entryTable, $rowTable] as $key) {
             if (!preg_match('/^[a-z][a-z0-9_]{0,63}$/D', $key)) {
                 throw new \InvalidArgumentException('Invalid import definition identifier: ' . $key);
             }

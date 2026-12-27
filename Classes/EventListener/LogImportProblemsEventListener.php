@@ -31,6 +31,8 @@ readonly class LogImportProblemsEventListener
                     $error['maxLength'],
                     $error['allowedLength']
                 );
+                // The value itself may contain personal data and must not be written to the log
+                unset($error['valueBeforeCrop']);
                 $this->logger->error($errorMessage, $error);
             }
         }
